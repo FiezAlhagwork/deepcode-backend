@@ -1,0 +1,176 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createChecker } from "../../src/features/monitoring/monitoring.checker.js";
+import { env } from "../../src/config/env.js";
+
+const EGO = {
+  key: "ego",
+  name: "Ego Delivery",
+  svcId: "svc-ego",
+  checks: { web: "https://ego.test", api: "https://ego.test/api/v1/health", worker: true },
+};
+const ALDEK = {
+  key: "aldek",
+  name: "Aldek",
+  svcId: "svc-aldek",
+  checks: { web: "https://aldek.test/en/", api: null, worker: false },
+};
+
+const up = { up: true, ms: 100, msg: "" };
+const runningServer = { status: "running", online: true, cpu: 10, ram: 40, stale: false, fetchedAt: 0 };
+
+/** A checker with fully fake probes / HardBrain / storage / Telegram. */
+const setup = ({ projects = [EGO, ALDEK] } = {}) => {
+  const fake = {
+    web: up,
+    health: { api: up, worker: { up: true, ms: null, msg: "" } },
+    ping: up,
+    server: runningServer,
+    saved: [],
+    alerts: [],
+    probedHosts: [],
+    clock: 1_000_000,
+  };
+
+  const checker = createChecker({
+    projects,
+    probes: {
+      probeWebsite: async () => fake.web,
+      probeHealth: async () => fake.health,
+      probeTcp: async (host, port) => {
+        fake.probedHosts.push(`${host}:${port}`);
+        return fake.ping;
+      },
+    },
+    fetchServer: async () => fake.server,
+    saveResults: async (rows) => fake.saved.push(...rows),
+    notify: async (text) => fake.alerts.push(text),
+    now: () => fake.clock,
+  });
+
+  const run = async () => {
+    await checker.runOnce();
+    fake.clock += 60_000;
+  };
+
+  return { checker, fake, run };
+};
+
+test("records every configured part and pings the web host on 443", async () => {
+  const { checker, fake, run } = setup();
+  await run();
+
+  assert.deepEqual(
+    fake.saved.map((row) => `${row.project}:${row.part}`).sort(),
+    ["aldek:serverPing", "aldek:web", "ego:api", "ego:serverPing", "ego:web", "ego:worker"],
+  );
+  assert.deepEqual(fake.probedHosts.sort(), ["aldek.test:443", "ego.test:443"]);
+  assert.equal(checker.view("ego", "api").up, true);
+  assert.equal(checker.view("aldek", "api"), null);
+  assert.deepEqual(fake.alerts, []);
+});
+
+test("alerts once after two failures in a row, then once on recovery", async () => {
+  const { checker, fake, run } = setup({ projects: [ALDEK] });
+  fake.web = { up: false, ms: null, msg: "HTTP 502" };
+
+  await run();
+  assert.deepEqual(fake.alerts, []);
+  assert.equal(checker.view("aldek", "web").pending, true);
+
+  await run();
+  await run();
+  assert.equal(fake.alerts.length, 1);
+  assert.match(fake.alerts[0], /Aldek — Website is DOWN\nHTTP 502/);
+  assert.equal(checker.view("aldek", "web").up, false);
+
+  fake.web = up;
+  await run();
+  assert.equal(fake.alerts.length, 2);
+  assert.match(fake.alerts[1], /Aldek — Website is back UP \(down for 3 min\)/);
+});
+
+test("worker not reported by the health endpoint → error, no history row, no alert", async () => {
+  const { checker, fake, run } = setup({ projects: [EGO] });
+  fake.health = { api: up, worker: { error: "not_reported" } };
+
+  await run();
+  await run();
+
+  assert.deepEqual(checker.view("ego", "worker"), { error: "not_reported" });
+  assert.ok(!fake.saved.some((row) => row.part === "worker"));
+  assert.deepEqual(fake.alerts, []);
+});
+
+test("worker down from the queue check alerts after two checks", async () => {
+  const { fake, run } = setup({ projects: [EGO] });
+  fake.health = { api: up, worker: { up: false, ms: null, msg: "queue: down" } };
+
+  await run();
+  await run();
+
+  assert.equal(fake.alerts.length, 1);
+  assert.match(fake.alerts[0], /Ego Delivery — Worker is DOWN\nqueue: down/);
+});
+
+test("CPU / RAM above the limits and a stopped server alert (after two checks)", async () => {
+  const { fake, run } = setup({ projects: [ALDEK] });
+  fake.server = { ...runningServer, cpu: env.monitoring.cpuLimit + 1, ram: env.monitoring.ramLimit + 1 };
+
+  await run();
+  assert.deepEqual(fake.alerts, []);
+  await run();
+  assert.equal(fake.alerts.length, 2);
+  assert.ok(fake.alerts.some((text) => text.includes("CPU is high")));
+  assert.ok(fake.alerts.some((text) => text.includes("RAM is high")));
+
+  fake.server = { ...runningServer, status: "stopped" };
+  await run();
+  await run();
+  assert.ok(fake.alerts.some((text) => text.includes("Server is not running")));
+  assert.ok(fake.alerts.some((text) => text.startsWith("✅ Aldek — resolved: CPU is high")));
+});
+
+test("HardBrain errors alert as unreachable; not_configured never alerts", async () => {
+  const unreachable = setup({ projects: [ALDEK] });
+  unreachable.fake.server = { error: "forbidden" };
+  await unreachable.run();
+  await unreachable.run();
+  assert.equal(unreachable.fake.alerts.length, 1);
+  assert.match(unreachable.fake.alerts[0], /HardBrain API unreachable/);
+
+  const unconfigured = setup({ projects: [ALDEK] });
+  unconfigured.fake.server = { error: "not_configured" };
+  await unconfigured.run();
+  await unconfigured.run();
+  assert.deepEqual(unconfigured.fake.alerts, []);
+});
+
+test("a failing save doesn't stop alerts, and a failing project doesn't stop the others", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const alerts = [];
+  let clock = 0;
+  const checker = createChecker({
+    projects: [EGO, ALDEK],
+    probes: {
+      probeWebsite: async (url) => {
+        if (url.includes("ego")) throw new Error("boom");
+        return { up: false, ms: null, msg: "HTTP 500" };
+      },
+      probeHealth: async () => ({ api: up, worker: { up: true, ms: null, msg: "" } }),
+      probeTcp: async () => up,
+    },
+    fetchServer: async () => runningServer,
+    saveResults: async () => {
+      throw new Error("db down");
+    },
+    notify: async (text) => alerts.push(text),
+    now: () => (clock += 60_000),
+  });
+
+  await checker.runOnce();
+  await checker.runOnce();
+
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /Aldek — Website is DOWN/);
+});

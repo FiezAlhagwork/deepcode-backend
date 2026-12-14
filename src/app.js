@@ -14,6 +14,8 @@ import projectsRoutes from "./features/projects/project.routes.js";
 import uploadsRoutes from "./features/uploads/upload.routes.js";
 import requestsRoutes from "./features/requests/request.routes.js";
 import contactRoutes from "./features/contact/contact.routes.js";
+import monitoringRoutes from "./features/monitoring/monitoring.routes.js";
+import healthRoutes from "./features/health/health.routes.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
 import { sanitizeBody } from "./middlewares/sanitize.middleware.js";
 import { AppError } from "./utils/AppError.js";
@@ -78,6 +80,8 @@ app.use("/api/projects", projectsRoutes);
 app.use("/api/uploads", uploadsRoutes);
 app.use("/api/requests", requestsRoutes);
 app.use("/api/contact", contactRoutes);
+app.use("/api/monitoring", monitoringRoutes);
+app.use("/api/health", healthRoutes);
 
 // Unmatched routes — without this, Express answers with its default HTML
 // "Cannot GET ..." page instead of the standard JSON error shape.

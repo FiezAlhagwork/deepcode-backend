@@ -55,6 +55,24 @@ backend/
         contact.controller.js
         contact.routes.js        # POST is public; GET/PATCH are admin-only
         contact.validation.js    # includes the `website` honeypot field
+      monitoring/                # Project monitoring: built-in background checker + HardBrain CPU/RAM + Telegram alerts
+        monitoring.config.js     # the ONE place for the project list (URLs to check, HardBrain svcId) + timings
+        monitoring.checker.js    # background loop (every 60s): runs probes, updates state, saves results, sends alerts
+        monitoring.probes.js     # probeWebsite / probeHealth (api + worker from `checks.queue`) / probeTcp (port 443)
+        monitoring.state.js      # in-memory up/pending/down state machine (down after 2 fails in a row)
+        monitoring.model.js      # MonitorCheck — one doc per probe result, TTL-expired after 48h
+        monitoring.history.js    # recordChecks() + getUptime24h() aggregation (all MonitorCheck access)
+        monitoring.alerts.js     # sendTelegram() + alert message formatting
+        monitoring.hardbrain.js  # getServer(svcId) + pure mapServerStatus() (read-only HB_* key, never the reseller key)
+        monitoring.cache.js      # in-memory TTL cache: shared in-flight promise, stale fallback, cached failures
+        monitoring.fetch.js      # timedFetch()/fetchJson() with AbortController timeout -> UpstreamError { reason, status }
+        monitoring.service.js    # getOverview(), computeHealth()
+        monitoring.controller.js
+        monitoring.routes.js     # GET /overview (admin)
+      health/                    # GET /api/health — this backend's own liveness, for an external uptime service
+        health.service.js
+        health.controller.js
+        health.routes.js
       reseller/                 # Existing feature — migrated here
         reseller.controller.js
         reseller.routes.js
@@ -88,7 +106,11 @@ backend/
       backfill-users.js         # one-off: syncs pre-existing Clerk accounts into User (npm run backfill:users)
     app.js
     server.js
+  test/                         # node:test suites (npm test); setup-env.js loads fixed fake env first
+    setup-env.js
+    monitoring/                 # fetch is always mocked — tests never call real upstream APIs
   .env
+  .env.example                  # every env var with a placeholder — update it whenever you add one
   package.json
 ```
 
@@ -185,7 +207,23 @@ CLERK_WEBHOOK_SIGNING_SECRET=
 CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
+HARDBRAIN_BASE_URL=    # reseller key — /api/reseller only
+HARDBRAIN_API_KEY=
+HARDBRAIN_API_SECRET=
+HB_API=                # monitoring — defaults to https://api.hardbrain.host/reseller/v1
+HB_KEY=                # monitoring — READ-ONLY key (services:read); never the ops key (services:write)
+HB_SECRET=
+HB_SVC_EGO=            # HardBrain service ids, one per monitored project
+HB_SVC_ALDEK=
+HB_SVC_KARIM=
+TELEGRAM_BOT_TOKEN=    # monitoring alerts — bot token from @BotFather
+TELEGRAM_CHAT_ID=      # chat (person/group) that receives the alerts
+CPU_LIMIT=90           # Telegram alert above these %
+RAM_LIMIT=90
+MONITORING_ENABLED=    # optional, default true; "false" = don't run the background checker (e.g. local dev)
 ```
+
+Monitoring vars are optional (warn-only, no fail-fast): the site works without them; without the HardBrain key the server part reports `{ error: "not_configured" }`, and without the Telegram vars alerts are skipped. `.env.example` lists every variable with a placeholder — keep it in sync.
 
 ## Current Features
 
@@ -239,8 +277,27 @@ A site visitor submits name/email/phone/message with **no login required** — s
 - `phone` uses the same `utils/phone.js#phoneSchema` as `requests` (see Decisions Log for why) — the frontend is expected to always compose a full international number via a country-code selector, so a bare local-format number (no `+`) is rejected rather than guessed at.
 - Real CAPTCHA (Cloudflare Turnstile) was deliberately deferred — it needs frontend widget integration beyond this repo's scope; honeypot is the interim defense.
 
+### ✅ `monitoring` — project monitoring for the dashboard
+One card per project (`ego`, `aldek`, `karim` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS, separate from the monitored projects' servers.
+- **Background checker** (`monitoring.checker.js`, started from `server.js` after the DB connects, every 60s): per project, in parallel —
+  - `web`: GET the site URL, redirects followed, up = final status < 400.
+  - `api` (projects with a health URL): GET it, up = HTTP 200 + `status: "ok"` (top-level, Wafacard-style, or under `data`, Ego-style).
+  - `worker` (when `checks.worker: true`): read from the same health body's `checks.queue` (`"ok"` = up). `{ error: "not_reported" }` while the endpoint doesn't include it yet (Ego's backend is adding it), `{ error: "api_unreachable" }` when the API gave no usable body.
+  - `serverPing`: TCP connect to the web URL's host on port 443 (no ICMP — needs no privileges).
+  - HardBrain `getServer()` → `server` (state/CPU/RAM; `uptime`/`disk_*`/`network_*` dropped, never shown — HardBrain's own guidance).
+- **Up/down rule** (`monitoring.state.js`): one failed check = `up: true, pending: true`; `down` only after 2 failures in a row — avoids red cards and alerts on one-off blips. A part whose last check is older than 3 intervals is `stale`. State is in memory (not persisted across restarts).
+- **Single-instance guard**: the checker only starts when `MONITORING_ENABLED !== "false"` and on pm2 instance 0 (`NODE_APP_INSTANCE`), so a cluster-mode deploy can't run the checks/alerts once per instance.
+- **History**: every probe result is saved to `MonitorCheck` (TTL index, auto-deleted after 48h); `uptime24h` = up results / all results in the last 24h, aggregated and cached 60s.
+- **Telegram alerts** (`monitoring.alerts.js`), sent once per transition: a part DOWN (after 2 fails) / back UP (with outage duration); server conditions `not_running` / `cpu_high` (> `CPU_LIMIT`) / `ram_high` (> `RAM_LIMIT`) / `hardbrain_unreachable` (also after 2 consecutive checks) and their resolution. A missing HardBrain config (`not_configured`) never alerts. The bot token is in the Telegram request URL, so failures are logged by reason/status only.
+- `GET /api/monitoring/overview` — `admin`/`super_admin`. Reads the checker's state (never probes per request). Returns `data: [...]` in config order: `{ key, name, health, server, serverPing, api, worker, web, updatedAt }`. `api`/`worker` are `null` when not configured for that project. Each part is data (`{ up, pending?, ms, msg, stale, uptime24h }`, server: `{ status, online, cpu, ram, ramUsedGb, ramTotalGb, stale }`) or `{ error }` (`no_data` before the first check or with the checker off, `not_reported`, `api_unreachable`, HardBrain `unauthorized`/`forbidden`/`not_found`/`upstream_unavailable`/`timeout`/`network_error`/`bad_response`/`not_configured`). `updatedAt` = the OLDEST of the data times shown.
+- `health` (backend-computed): `red` = server status not `running` / `serverPing` / `api` / `web` down (only judged on parts that have data); `yellow` = `worker` down / CPU or RAM > 80 / any part `stale` or `error`; else `green`.
+- `GET /api/health` (`features/health/`) — public, no auth: `200 { status: "ok", database: "ok" }` or `503 DATABASE_UNAVAILABLE`. Meant for a free external uptime service, since the checker can't alert about its own backend going down.
+- Adding a project (e.g. Wafacard, deferred — its server is a 4th HardBrain VPS whose `svc_…` id is still needed): one entry in `monitoring.config.js` + an `HB_SVC_*` var in `config/env.js` and `.env.example`.
+- Not documented in `API.md` yet — per that file's rule, add these endpoints once they've been manually verified via Postman.
+
 ## Commands
 
+- `npm test` — run the `node:test` suites (`test/**/*.test.js`), no network/DB needed
 - `npm run dev` — start dev server with nodemon
 - `npm start` — start production server
 - `npm run backfill:users` — one-off sync of pre-existing Clerk accounts into the local `User` collection (safe to re-run)
@@ -287,3 +344,11 @@ A site visitor submits name/email/phone/message with **no login required** — s
   - **Project Cloudinary cleanup + atomic gallery `$push`** (see `projects` above) — previously a deleted project, replaced cover, or failed create/update left orphaned assets, and the gallery append rewrote the whole array from a stale read (a concurrent gallery-image `DELETE` could be undone, leaving a broken image link).
   - **`GET /api/reseller/account` is now `admin`/`super_admin`-only** — it exposed the site owner's Hardbrain account info to anonymous visitors with no public-site use.
   - Smaller: `writeRateLimit` added to `PATCH /api/requests/:id/status` and `PATCH /api/contact/:id/status` (they'd been missed); Clerk webhooks ack `MISSING_EMAIL` with a 200 + warning instead of a 422 Clerk would retry for days; `morgan` uses `combined` in production; `server.js` shuts down gracefully on `SIGTERM`/`SIGINT` and logs unhandled rejections; indexes on `Project` `{status, order, createdAt}` and `{category}`.
+- Added `monitoring` (project monitoring for the dashboard). Key decisions:
+  - **No Uptime Kuma — the checks, history and alerts all live in this backend.** The original task spec used Kuma for site/API/worker checks and alerting (and listed "storing history" and "sending Telegram from this app" as out of scope). The owner chose to drop Kuma and keep everything in their own dashboard/backend instead: HardBrain itself only provides CPU/RAM/server state and explicitly says project/site uptime belongs in our own stack. This backend runs on its own VPS, separate from the monitored servers, so it can alert when they go down; the remaining blind spot (this backend itself going down) is covered by the public `GET /api/health` registered with a free external uptime service. A first version built against Kuma (incl. a token-protected `GET /api/monitoring/threshold/:project` for Kuma to poll) was removed before shipping.
+  - **A part is only "down" after 2 failed checks in a row** (one failure = `pending`, still counted as up for `health`) — the same rule drives both the card colour and the Telegram alerts, so a single slow response never pages anyone.
+  - **Worker state comes from the project's own health endpoint (`checks.queue`)**, not a separate probe — a queue worker has no URL to check from outside. The project's backend is responsible for making `queue: "ok"` mean "the worker is actually processing jobs" (e.g. a scheduled heartbeat job), not just "the queue connection works".
+  - **A separate, read-only HardBrain key (`HB_KEY`/`HB_SECRET`, scope `services:read`)** instead of reusing the reseller key (`HARDBRAIN_*`) — least privilege; the ops key (`services:write`) must never be added. For the same reason monitoring uses its own `fetch` + `AbortController` (8s) helper rather than `reseller/hardbrain-client.js` (axios, bound to the reseller key).
+  - **A part whose state couldn't be verified (`error`) is yellow, not red** — "couldn't check" isn't "down"; red is reserved for confirmed outages.
+  - **Introduced the project's first test setup: Node's built-in `node:test`** (`npm test`, no new dependencies). `test/setup-env.js` is loaded via `--import` and sets fixed fake env values before `config/env.js` runs (dotenv never overrides already-set vars), so tests never touch the real database/Clerk/Cloudinary/HardBrain/Telegram or a monitored site. `fetch` is mocked with `t.mock.method(globalThis, "fetch", ...)`, Mongoose model statics with `t.mock.method(Model, "aggregate", ...)`, and the checker takes its probes/storage/notifier as injectable dependencies (`createChecker({...})`). Follow this pattern for any future tests.
+  - Added `.env.example` (none existed before) listing every env var with placeholder values.

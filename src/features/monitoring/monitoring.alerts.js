@@ -1,0 +1,71 @@
+import { env } from "../../config/env.js";
+import { timedFetch, UpstreamError } from "./monitoring.fetch.js";
+
+/**
+ * Sends one Telegram message to TELEGRAM_CHAT_ID. Never throws — a failed
+ * alert must not break the checker. Skips silently when Telegram isn't
+ * configured. The bot token is part of the request URL, so errors are logged
+ * by reason/status only, never with the URL.
+ */
+export const sendTelegram = async (text) => {
+  const { telegramBotToken, telegramChatId } = env.monitoring;
+  if (!telegramBotToken || !telegramChatId) return false;
+
+  try {
+    await timedFetch(
+      `https://api.telegram.org/bot${telegramBotToken}/sendMessage`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: telegramChatId, text, disable_web_page_preview: true }),
+      },
+      async (response) => {
+        await response.body?.cancel();
+        if (!response.ok) {
+          throw new UpstreamError("telegram_rejected", response.status);
+        }
+      },
+    );
+    return true;
+  } catch (error) {
+    console.error(
+      `Telegram alert failed: ${error.reason ?? "unknown"}` + (error.status ? ` (HTTP ${error.status})` : ""),
+    );
+    return false;
+  }
+};
+
+const PART_LABELS = { web: "Website", api: "API", worker: "Worker", serverPing: "Server (ping)" };
+
+const CONDITION_LABELS = {
+  not_running: "Server is not running",
+  cpu_high: "CPU is high",
+  ram_high: "RAM is high",
+  hardbrain_unreachable: "HardBrain API unreachable (no CPU/RAM data)",
+};
+
+const formatDuration = (ms) => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}min`;
+};
+
+/** Message for a probe part going down / recovering. */
+export const formatPartAlert = (project, part, transition, { msg = "" } = {}, now = Date.now()) =>
+  transition.type === "down"
+    ? `🔴 ${project.name} — ${PART_LABELS[part] ?? part} is DOWN${msg ? `\n${msg}` : ""}`
+    : `🟢 ${project.name} — ${PART_LABELS[part] ?? part} is back UP` +
+      (transition.downSince != null ? ` (down for ${formatDuration(now - transition.downSince)})` : "");
+
+/** Message for a server condition (cpu_high, ...) starting / clearing. */
+export const formatConditionAlert = (project, condition, transition, server = {}) => {
+  const label = CONDITION_LABELS[condition] ?? condition;
+  const details =
+    server.status != null || server.cpu != null || server.ram != null
+      ? `\nstatus: ${server.status ?? "?"} · CPU ${server.cpu ?? "?"}% · RAM ${server.ram ?? "?"}%`
+      : "";
+  return transition.type === "down"
+    ? `⚠️ ${project.name} — ${label}${details}`
+    : `✅ ${project.name} — resolved: ${label}${details}`;
+};

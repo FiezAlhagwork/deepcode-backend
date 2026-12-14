@@ -32,6 +32,29 @@ export const env = {
     apiKey: process.env.CLOUDINARY_API_KEY,
     apiSecret: process.env.CLOUDINARY_API_SECRET,
   },
+
+  // Server & uptime monitoring (features/monitoring/). HB_KEY/HB_SECRET is a
+  // SEPARATE, read-only HardBrain key (scope `services:read`) — deliberately
+  // not the reseller key above (HARDBRAIN_*), and never the ops key
+  // (`services:write`). Site/API URLs to check are not secrets and live in
+  // monitoring.config.js instead.
+  monitoring: {
+    // The background checker runs unless explicitly disabled (e.g. on a
+    // local dev machine that shouldn't send real Telegram alerts).
+    enabled: process.env.MONITORING_ENABLED !== "false",
+    hbApi: process.env.HB_API || "https://api.hardbrain.host/reseller/v1",
+    hbKey: process.env.HB_KEY,
+    hbSecret: process.env.HB_SECRET,
+    svc: {
+      ego: process.env.HB_SVC_EGO,
+      aldek: process.env.HB_SVC_ALDEK,
+      karim: process.env.HB_SVC_KARIM,
+    },
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
+    telegramChatId: process.env.TELEGRAM_CHAT_ID,
+    cpuLimit: Number(process.env.CPU_LIMIT) || 90,
+    ramLimit: Number(process.env.RAM_LIMIT) || 90,
+  },
 };
 
 if (!env.mongodb) {
@@ -68,6 +91,26 @@ if (!KNOWN_NODE_ENVS.has(env.nodeEnv)) {
     `⚠️  NODE_ENV is set to "${env.nodeEnv}", not one of ${[...KNOWN_NODE_ENVS].join("/")}. ` +
       `This is treated as non-production (e.g. the CORS localhost origin stays allowed) — ` +
       `if this is a production deploy, fix NODE_ENV to "production".`,
+  );
+}
+
+// Monitoring is optional — the rest of the site must keep working without
+// it — so missing config only warns: the server part of
+// GET /api/monitoring/overview reports `{ error: "not_configured" }` without
+// the HardBrain key, and alerts are skipped without the Telegram vars.
+const missingMonitoringVars = [
+  ["HB_KEY", env.monitoring.hbKey],
+  ["HB_SECRET", env.monitoring.hbSecret],
+  ["TELEGRAM_BOT_TOKEN", env.monitoring.telegramBotToken],
+  ["TELEGRAM_CHAT_ID", env.monitoring.telegramChatId],
+]
+  .filter(([, value]) => !value)
+  .map(([name]) => name);
+
+if (env.monitoring.enabled && missingMonitoringVars.length && env.nodeEnv !== "test") {
+  console.warn(
+    `⚠️  Monitoring env var(s) not set: ${missingMonitoringVars.join(", ")}. ` +
+      "The matching parts of /api/monitoring will report errors.",
   );
 }
 

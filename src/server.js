@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
+import { startMonitoring, stopMonitoring } from "./features/monitoring/monitoring.checker.js";
 
 const startServer = async () => {
   await connectDB();
@@ -10,11 +11,16 @@ const startServer = async () => {
     console.log(`🚀 Server running on port ${env.port} (${env.nodeEnv})`);
   });
 
+  // Background project monitoring (site/API/worker/server checks + alerts).
+  // Started after the DB connection, since it saves every check result.
+  startMonitoring();
+
   // Graceful shutdown: stop accepting new connections, let in-flight requests
   // finish, then close the DB connection — so a deploy/restart never cuts a
   // request (e.g. a Cloudinary upload) off halfway.
   const shutdown = (signal) => {
     console.log(`${signal} received — shutting down.`);
+    stopMonitoring();
     server.close(async () => {
       await mongoose.connection.close();
       process.exit(0);

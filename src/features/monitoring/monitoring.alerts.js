@@ -41,7 +41,13 @@ const CONDITION_LABELS = {
   not_running: "Server is not running",
   cpu_high: "CPU is high",
   ram_high: "RAM is high",
-  hardbrain_unreachable: "HardBrain API unreachable (no CPU/RAM data)",
+  hardbrain_unreachable: "HardBrain API unreachable",
+};
+
+// What to check for the HardBrain failures that point at our own setup.
+const HARDBRAIN_REASON_HINTS = {
+  forbidden: "check the HardBrain IP whitelist",
+  unauthorized: "check HB_KEY / HB_SECRET",
 };
 
 const formatDuration = (ms) => {
@@ -58,9 +64,28 @@ export const formatPartAlert = (project, part, transition, { msg = "" } = {}, no
     : `🟢 ${project.name} — ${PART_LABELS[part] ?? part} is back UP` +
       (transition.downSince != null ? ` (down for ${formatDuration(now - transition.downSince)})` : "");
 
+/**
+ * Why HardBrain failed (`timeout`, `forbidden`, ...), plus a hint for the
+ * reasons that point at our own setup. Never the last cached CPU/RAM: those
+ * numbers are old by definition and contradict "unreachable".
+ */
+const hardbrainReason = (server) => {
+  const reason = server.error ?? server.lastError;
+  if (!reason) return "";
+  const hint = HARDBRAIN_REASON_HINTS[reason];
+  return `\nreason: ${reason}${hint ? ` (${hint})` : ""}`;
+};
+
 /** Message for a server condition (cpu_high, ...) starting / clearing. */
 export const formatConditionAlert = (project, condition, transition, server = {}) => {
   const label = CONDITION_LABELS[condition] ?? condition;
+
+  if (condition === "hardbrain_unreachable") {
+    return transition.type === "down"
+      ? `⚠️ ${project.name} — ${label}${hardbrainReason(server)}`
+      : `✅ ${project.name} — resolved: ${label}`;
+  }
+
   const details =
     server.status != null || server.cpu != null || server.ram != null
       ? `\nstatus: ${server.status ?? "?"} · CPU ${server.cpu ?? "?"}% · RAM ${server.ram ?? "?"}%`

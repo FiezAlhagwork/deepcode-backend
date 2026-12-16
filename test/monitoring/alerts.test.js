@@ -55,8 +55,24 @@ test("condition alert texts include the server numbers", () => {
     formatConditionAlert(project, "cpu_high", { type: "down" }, server),
     "⚠️ Ego Delivery — CPU is high\nstatus: running · CPU 95.2% · RAM 40%",
   );
+});
+
+test("HardBrain-unreachable alert shows the reason, never the stale numbers", () => {
+  const stale = { status: "running", cpu: 0, ram: 0, stale: true, lastError: "timeout" };
   assert.equal(
-    formatConditionAlert(project, "hardbrain_unreachable", { type: "recovered" }, {}),
-    "✅ Ego Delivery — resolved: HardBrain API unreachable (no CPU/RAM data)",
+    formatConditionAlert(project, "hardbrain_unreachable", { type: "down" }, stale),
+    "⚠️ Ego Delivery — HardBrain API unreachable\nreason: timeout",
+  );
+  assert.equal(
+    formatConditionAlert(project, "hardbrain_unreachable", { type: "down" }, { error: "forbidden" }),
+    "⚠️ Ego Delivery — HardBrain API unreachable\nreason: forbidden (check the HardBrain IP whitelist)",
+  );
+  assert.equal(
+    formatConditionAlert(project, "hardbrain_unreachable", { type: "down" }, { error: "unauthorized" }),
+    "⚠️ Ego Delivery — HardBrain API unreachable\nreason: unauthorized (check HB_KEY / HB_SECRET)",
+  );
+  assert.equal(
+    formatConditionAlert(project, "hardbrain_unreachable", { type: "recovered" }, { status: "running", cpu: 2, ram: 30 }),
+    "✅ Ego Delivery — resolved: HardBrain API unreachable",
   );
 });

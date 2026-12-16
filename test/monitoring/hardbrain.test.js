@@ -94,6 +94,26 @@ test("maps 403 / 404 / 502 to their reasons", async (t) => {
   }
 });
 
+test("a failed refresh serves the last good data as stale, with the reason in lastError", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let clock = 1_000_000;
+  t.mock.method(Date, "now", () => clock);
+  let httpStatus = null;
+  mockFetch(t, (url) => (httpStatus ? jsonResponse({ success: false }, httpStatus) : hardbrain()(url)));
+
+  const fresh = await getServer("svc-ego");
+  assert.equal(fresh.stale, false);
+  assert.equal("lastError" in fresh, false);
+
+  httpStatus = 403;
+  clock += 60_000; // past the 30s cache TTL
+  const stale = await getServer("svc-ego");
+  assert.equal(stale.stale, true);
+  assert.equal(stale.status, "running");
+  assert.equal(stale.lastError, "forbidden");
+  assert.equal(stale.lastSuccessAt, new Date(1_000_000).toISOString());
+});
+
 test("missing svcId returns not_configured without calling HardBrain", async (t) => {
   const fetchMock = mockFetch(t, hardbrain());
   assert.deepEqual(await getServer(undefined), { error: "not_configured" });

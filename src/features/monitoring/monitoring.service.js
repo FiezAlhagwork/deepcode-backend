@@ -59,7 +59,8 @@ export const getOverview = async () => {
   ]);
 
   return PROJECTS.map((project, index) => {
-    const { fetchedAt: serverFetchedAt, ...server } = servers[index];
+    // fetchedAt and lastError are internal (timestamp math / alert text) — not part of the response.
+    const { fetchedAt: serverFetchedAt, lastError: _lastError, ...server } = servers[index];
     const checkTimes = [];
 
     const part = (name, enabled) => {

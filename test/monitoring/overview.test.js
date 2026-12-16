@@ -78,6 +78,27 @@ test("a wrong HB key only breaks the server part; the checks still show", async 
   assert.equal(ego.health, "yellow");
 });
 
+test("stale server data is shown as stale, without the internal lastError", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  let failing = false;
+  mockFetch(t, (url) => (failing ? hardbrain({ hbDefault: { httpStatus: 502 } })(url) : hardbrain()(url)));
+  fakeSources(t);
+
+  await getOverview();
+  failing = true;
+  clock += 60_000; // past the 30s HardBrain cache TTL
+  const [ego] = await getOverview();
+
+  assert.equal(ego.server.stale, true);
+  assert.equal(ego.server.status, "running");
+  assert.ok(ego.server.lastSuccessAt);
+  assert.equal("lastError" in ego.server, false);
+  assert.equal("fetchedAt" in ego.server, false);
+  assert.equal(ego.health, "yellow");
+});
+
 test("before the first check (or checker off), parts are no_data and server still shows", async (t) => {
   mockFetch(t, hardbrain());
   t.mock.method(checker, "view", () => null);

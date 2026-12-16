@@ -22,6 +22,7 @@ const testEnv = {
   HB_SVC_WAFACARD: "svc-wafacard",
   HB_SVC_DURJEWELS: "svc-durjewels",
   HB_SVC_JEEDA: "svc-jeeda",
+  HB_SVC_DEEPCODE: "svc-deepcode",
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_CHAT_ID: "test-chat-id",
   // Tests drive the checker directly; nothing may start the real one.

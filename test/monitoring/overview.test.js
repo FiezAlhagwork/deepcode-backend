@@ -37,8 +37,8 @@ test("returns all projects in order; website-only projects have api/worker/disk 
 
   const overview = await getOverview();
 
-  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda"]);
-  const [ego, aldek, karim, wafacard, durjewels, jeeda] = overview;
+  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda", "deepcode"]);
+  const [ego, aldek, karim, wafacard, durjewels, jeeda, deepcode] = overview;
   assert.equal(wafacard.api.up, true);
   assert.equal(wafacard.worker.up, true);
   assert.deepEqual(wafacard.disk, { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false });
@@ -54,13 +54,16 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal("checkedAt" in ego.web, false);
   assert.ok(!Number.isNaN(Date.parse(ego.updatedAt)));
 
-  for (const project of [aldek, karim, durjewels, jeeda]) {
+  for (const project of [aldek, karim, durjewels, jeeda, deepcode]) {
     assert.equal(project.api, null);
     assert.equal(project.worker, null);
     assert.equal(project.disk, null);
     assert.equal(project.web.up, true);
   }
   assert.equal(jeeda.serverPing.up, true);
+  // Our own server: no self-ping.
+  assert.equal(deepcode.serverPing, null);
+  assert.equal(deepcode.server.status, "running");
   assert.equal(durjewels.serverPing.up, true);
 });
 

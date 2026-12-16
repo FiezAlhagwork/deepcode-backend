@@ -219,6 +219,7 @@ HB_SVC_KARIM=
 HB_SVC_WAFACARD=
 HB_SVC_DURJEWELS=
 HB_SVC_JEEDA=
+HB_SVC_DEEPCODE=
 TELEGRAM_BOT_TOKEN=    # monitoring alerts — bot token from @BotFather
 TELEGRAM_CHAT_ID=      # chat (person/group) that receives the alerts
 CPU_LIMIT=90           # Telegram alert above these %
@@ -282,7 +283,7 @@ A site visitor submits name/email/phone/message with **no login required** — s
 - Real CAPTCHA (Cloudflare Turnstile) was deliberately deferred — it needs frontend widget integration beyond this repo's scope; honeypot is the interim defense.
 
 ### ✅ `monitoring` — project monitoring for the dashboard
-One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS, separate from the monitored projects' servers.
+One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`, `deepcode` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS (HardBrain `deepcode-kvm-111`, shared with the company website), separate from the other monitored projects' servers. The `deepcode` card is that server itself: HardBrain CPU/RAM + the website check, with no ping (`checks.ping: null` — the checker can't meaningfully ping, or report the death of, the machine it runs on; the external uptime service on `GET /api/health` covers that).
 - **Background checker** (`monitoring.checker.js`, started from `server.js` after the DB connects, every 60s): per project, in parallel —
   - `web`: GET the site URL, redirects followed, up = final status < 400.
   - `api` (projects with a health URL): GET it, up = HTTP 200 + `status: "ok"` (top-level, Wafacard-style, or under `data`, Ego-style).

@@ -65,12 +65,12 @@ export const PROJECTS = [
     checks: { web: "https://durjewels.com", api: null, worker: false },
   },
   {
-    // Behind Cloudflare, so pinging the domain proves nothing about the
-    // server: no ping until `ping` is set to the server's real IP.
+    // Behind Cloudflare: pinging the domain would reach Cloudflare and stay
+    // "up" with the server down, so the ping goes to the server's real IP.
     key: "jeeda",
     name: "Jeeda",
     svcId: env.monitoring.svc.jeeda,
-    checks: { web: "https://jeeda.design/", api: null, worker: false, ping: null },
+    checks: { web: "https://jeeda.design/", api: null, worker: false, ping: "38.97.56.159" },
   },
 ];
 

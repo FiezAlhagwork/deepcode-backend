@@ -60,8 +60,7 @@ test("returns all projects in order; website-only projects have api/worker/disk 
     assert.equal(project.disk, null);
     assert.equal(project.web.up, true);
   }
-  // Jeeda is behind Cloudflare: no server ping until its real IP is configured.
-  assert.equal(jeeda.serverPing, null);
+  assert.equal(jeeda.serverPing.up, true);
   assert.equal(durjewels.serverPing.up, true);
 });
 

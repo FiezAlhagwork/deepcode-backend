@@ -56,6 +56,7 @@ const CONDITION_LABELS = {
 const HARDBRAIN_REASON_HINTS = {
   forbidden: "check the HardBrain IP whitelist",
   unauthorized: "check HB_KEY / HB_SECRET",
+  not_found: "check the HB_SVC_* id and that the HardBrain key can access this server",
 };
 
 const formatDuration = (ms) => {

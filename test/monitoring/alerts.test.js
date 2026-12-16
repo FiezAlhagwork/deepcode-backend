@@ -81,6 +81,10 @@ test("HardBrain-unreachable alert shows the reason, never the stale numbers", ()
     "⚠️ Ego Delivery — HardBrain API unreachable\nreason: unauthorized (check HB_KEY / HB_SECRET)",
   );
   assert.equal(
+    formatConditionAlert(project, "hardbrain_unreachable", { type: "down" }, { error: "not_found" }),
+    "⚠️ Ego Delivery — HardBrain API unreachable\nreason: not_found (check the HB_SVC_* id and that the HardBrain key can access this server)",
+  );
+  assert.equal(
     formatConditionAlert(project, "hardbrain_unreachable", { type: "recovered" }, { status: "running", cpu: 2, ram: 30 }),
     "✅ Ego Delivery — resolved: HardBrain API unreachable",
   );

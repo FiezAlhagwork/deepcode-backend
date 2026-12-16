@@ -72,6 +72,16 @@ export const PROJECTS = [
     svcId: env.monitoring.svc.jeeda,
     checks: { web: "https://jeeda.design/", api: null, worker: false, ping: "38.97.56.159" },
   },
+  {
+    // Our own server: this backend and the company website run on it. The
+    // checker runs here too, so it can't report this server going down (or
+    // ping it meaningfully) — an external uptime service on GET /api/health
+    // covers that. The card adds HardBrain CPU/RAM and the website check.
+    key: "deepcode",
+    name: "DeepCode",
+    svcId: env.monitoring.svc.deepcode,
+    checks: { web: "https://deepcodesolution.com", api: null, worker: false, ping: null },
+  },
 ];
 
 // How often the background checker runs every check.

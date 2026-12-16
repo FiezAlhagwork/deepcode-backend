@@ -52,6 +52,7 @@ export const env = {
       wafacard: process.env.HB_SVC_WAFACARD,
       durjewels: process.env.HB_SVC_DURJEWELS,
       jeeda: process.env.HB_SVC_JEEDA,
+      deepcode: process.env.HB_SVC_DEEPCODE,
     },
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
     telegramChatId: process.env.TELEGRAM_CHAT_ID,

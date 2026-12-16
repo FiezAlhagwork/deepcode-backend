@@ -20,12 +20,15 @@ const testEnv = {
   HB_SVC_ALDEK: "svc-aldek",
   HB_SVC_KARIM: "svc-karim",
   HB_SVC_WAFACARD: "svc-wafacard",
+  HB_SVC_DURJEWELS: "svc-durjewels",
+  HB_SVC_JEEDA: "svc-jeeda",
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_CHAT_ID: "test-chat-id",
   // Tests drive the checker directly; nothing may start the real one.
   MONITORING_ENABLED: "false",
   CPU_LIMIT: "90",
   RAM_LIMIT: "90",
+  DISK_LIMIT: "85",
 };
 
 Object.assign(process.env, testEnv);

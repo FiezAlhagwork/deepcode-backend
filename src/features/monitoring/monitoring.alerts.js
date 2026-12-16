@@ -42,6 +42,7 @@ const CONDITION_LABELS = {
   cpu_high: "CPU is high",
   ram_high: "RAM is high",
   hardbrain_unreachable: "HardBrain API unreachable",
+  disk_high: "Disk is almost full",
 };
 
 // What to check for the HardBrain failures that point at our own setup.
@@ -76,19 +77,29 @@ const hardbrainReason = (server) => {
   return `\nreason: ${reason}${hint ? ` (${hint})` : ""}`;
 };
 
-/** Message for a server condition (cpu_high, ...) starting / clearing. */
-export const formatConditionAlert = (project, condition, transition, server = {}) => {
+/**
+ * Message for a condition (cpu_high, disk_high, ...) starting / clearing.
+ * `source` is the HardBrain server, or the disk reading for `disk_high`.
+ */
+export const formatConditionAlert = (project, condition, transition, source = {}) => {
   const label = CONDITION_LABELS[condition] ?? condition;
+
+  if (condition === "disk_high") {
+    const free = source.freeGb != null && source.totalGb != null ? ` · ${source.freeGb} GB free of ${source.totalGb} GB` : "";
+    return transition.type === "down"
+      ? `⚠️ ${project.name} — ${label}\nused ${source.usedPercent}%${free}`
+      : `✅ ${project.name} — resolved: ${label}\nused ${source.usedPercent}%${free}`;
+  }
 
   if (condition === "hardbrain_unreachable") {
     return transition.type === "down"
-      ? `⚠️ ${project.name} — ${label}${hardbrainReason(server)}`
+      ? `⚠️ ${project.name} — ${label}${hardbrainReason(source)}`
       : `✅ ${project.name} — resolved: ${label}`;
   }
 
   const details =
-    server.status != null || server.cpu != null || server.ram != null
-      ? `\nstatus: ${server.status ?? "?"} · CPU ${server.cpu ?? "?"}% · RAM ${server.ram ?? "?"}%`
+    source.status != null || source.cpu != null || source.ram != null
+      ? `\nstatus: ${source.status ?? "?"} · CPU ${source.cpu ?? "?"}% · RAM ${source.ram ?? "?"}%`
       : "";
   return transition.type === "down"
     ? `⚠️ ${project.name} — ${label}${details}`

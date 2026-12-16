@@ -54,16 +54,19 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal("checkedAt" in ego.web, false);
   assert.ok(!Number.isNaN(Date.parse(ego.updatedAt)));
 
-  for (const project of [aldek, karim, durjewels, jeeda, deepcode]) {
+  for (const project of [aldek, karim, durjewels, jeeda]) {
     assert.equal(project.api, null);
     assert.equal(project.worker, null);
     assert.equal(project.disk, null);
     assert.equal(project.web.up, true);
   }
   assert.equal(jeeda.serverPing.up, true);
-  // Our own server: no self-ping.
+  // Our own server: no self-ping; its own health endpoint gives api + disk, no worker.
   assert.equal(deepcode.serverPing, null);
   assert.equal(deepcode.server.status, "running");
+  assert.equal(deepcode.api.up, true);
+  assert.equal(deepcode.worker, null);
+  assert.equal(deepcode.disk.usedPercent, 40);
   assert.equal(durjewels.serverPing.up, true);
 });
 

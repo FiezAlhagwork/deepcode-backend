@@ -31,6 +31,15 @@ test("sendTelegram never throws and never logs the bot token", async (t) => {
   assert.ok(logs.every((line) => !line.includes("test-bot-token")));
 });
 
+test("sendTelegram logs Telegram's error description (never the token)", async (t) => {
+  mockFetch(t, () => jsonResponse({ ok: false, error_code: 400, description: "Bad Request: chat not found" }, 400));
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
+
+  assert.equal(await sendTelegram("hello"), false);
+  assert.deepEqual(logs, ["Telegram alert failed: telegram_rejected (HTTP 400) — Bad Request: chat not found"]);
+});
+
 test("sendTelegram is skipped when Telegram isn't configured", async (t) => {
   const fetchMock = mockFetch(t, () => jsonResponse({ ok: true }));
   const original = env.monitoring.telegramBotToken;

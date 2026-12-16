@@ -216,6 +216,7 @@ HB_SECRET=
 HB_SVC_EGO=            # HardBrain service ids, one per monitored project
 HB_SVC_ALDEK=
 HB_SVC_KARIM=
+HB_SVC_WAFACARD=
 TELEGRAM_BOT_TOKEN=    # monitoring alerts — bot token from @BotFather
 TELEGRAM_CHAT_ID=      # chat (person/group) that receives the alerts
 CPU_LIMIT=90           # Telegram alert above these %
@@ -278,7 +279,7 @@ A site visitor submits name/email/phone/message with **no login required** — s
 - Real CAPTCHA (Cloudflare Turnstile) was deliberately deferred — it needs frontend widget integration beyond this repo's scope; honeypot is the interim defense.
 
 ### ✅ `monitoring` — project monitoring for the dashboard
-One card per project (`ego`, `aldek`, `karim` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS, separate from the monitored projects' servers.
+One card per project (`ego`, `aldek`, `karim`, `wafacard` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS, separate from the monitored projects' servers.
 - **Background checker** (`monitoring.checker.js`, started from `server.js` after the DB connects, every 60s): per project, in parallel —
   - `web`: GET the site URL, redirects followed, up = final status < 400.
   - `api` (projects with a health URL): GET it, up = HTTP 200 + `status: "ok"` (top-level, Wafacard-style, or under `data`, Ego-style).
@@ -292,7 +293,7 @@ One card per project (`ego`, `aldek`, `karim` — defined only in `monitoring.co
 - `GET /api/monitoring/overview` — `admin`/`super_admin`. Reads the checker's state (never probes per request). Returns `data: [...]` in config order: `{ key, name, health, server, serverPing, api, worker, web, updatedAt }`. `api`/`worker` are `null` when not configured for that project. Each part is data (`{ up, pending?, ms, msg, stale, uptime24h }`, server: `{ status, online, cpu, ram, ramUsedGb, ramTotalGb, stale }`) or `{ error }` (`no_data` before the first check or with the checker off, `not_reported`, `api_unreachable`, HardBrain `unauthorized`/`forbidden`/`not_found`/`upstream_unavailable`/`timeout`/`network_error`/`bad_response`/`not_configured`). `updatedAt` = the OLDEST of the data times shown.
 - `health` (backend-computed): `red` = server status not `running` / `serverPing` / `api` / `web` down (only judged on parts that have data); `yellow` = `worker` down / CPU or RAM > 80 / any part `stale` or `error`; else `green`.
 - `GET /api/health` (`features/health/`) — public, no auth: `200 { status: "ok", database: "ok" }` or `503 DATABASE_UNAVAILABLE`. Meant for a free external uptime service, since the checker can't alert about its own backend going down.
-- Adding a project (e.g. Wafacard, deferred — its server is a 4th HardBrain VPS whose `svc_…` id is still needed): one entry in `monitoring.config.js` + an `HB_SVC_*` var in `config/env.js` and `.env.example`.
+- Adding a project: one entry in `monitoring.config.js` + an `HB_SVC_*` var in `config/env.js` and `.env.example`.
 - Not documented in `API.md` yet — per that file's rule, add these endpoints once they've been manually verified via Postman.
 
 ## Commands

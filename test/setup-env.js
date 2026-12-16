@@ -19,6 +19,7 @@ const testEnv = {
   HB_SVC_EGO: "svc-ego",
   HB_SVC_ALDEK: "svc-aldek",
   HB_SVC_KARIM: "svc-karim",
+  HB_SVC_WAFACARD: "svc-wafacard",
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_CHAT_ID: "test-chat-id",
   // Tests drive the checker directly; nothing may start the real one.

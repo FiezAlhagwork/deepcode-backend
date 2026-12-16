@@ -11,7 +11,12 @@ import { env } from "../../config/env.js";
  *   Up = HTTP 200 with `status: "ok"` (top-level or under `data`).
  * - `checks.worker`: `true` to read the queue worker's state from that same
  *   health response (`checks.queue`), `false` to not monitor a worker.
- * - The server ping is a TCP connect to the web URL's host on port 443.
+ * - `checks.disk`: `true` to read the server's disk usage from that same
+ *   health response (`checks.disk.used_percent`), `false` to not show it.
+ * - `checks.ping`: host for the server ping (a TCP connect on port 443).
+ *   Leave it out to ping the web URL's host. Set it to the server's real IP
+ *   when the site is behind a proxy/CDN such as Cloudflare (the domain would
+ *   answer even with the server down), or `null` for no ping at all.
  *
  * To add a project: add an entry here plus its `HB_SVC_*` var in
  * config/env.js and .env.example.
@@ -25,6 +30,7 @@ export const PROJECTS = [
       web: "https://egodelivery.com",
       api: "https://egodelivery.com/api/v1/health",
       worker: true,
+      disk: true,
     },
   },
   {
@@ -47,7 +53,24 @@ export const PROJECTS = [
       web: "https://wafacard.app/",
       api: "https://api.wafacard.app/api/v1/health",
       worker: true,
+      disk: true,
     },
+  },
+  {
+    // No health endpoint yet: once https://api.durjewels.com/api/v1/health is
+    // live, set `api` to it and `worker`/`disk` to true.
+    key: "durjewels",
+    name: "Dur Jewels",
+    svcId: env.monitoring.svc.durjewels,
+    checks: { web: "https://durjewels.com", api: null, worker: false },
+  },
+  {
+    // Behind Cloudflare, so pinging the domain proves nothing about the
+    // server: no ping until `ping` is set to the server's real IP.
+    key: "jeeda",
+    name: "Jeeda",
+    svcId: env.monitoring.svc.jeeda,
+    checks: { web: "https://jeeda.design/", api: null, worker: false, ping: null },
   },
 ];
 
@@ -71,3 +94,8 @@ export const UPTIME_CACHE_TTL_MS = 60_000;
 // Overview `health` turns yellow above this CPU/RAM %. Separate from
 // CPU_LIMIT/RAM_LIMIT, which trigger Telegram alerts.
 export const HEALTH_WARN_PERCENT = 80;
+// Overview `health` turns yellow / red above these disk-usage %. A full disk
+// stops the database and the logs, so it's the one gauge that can turn red.
+// The Telegram alert threshold is DISK_LIMIT (default 85).
+export const DISK_WARN_PERCENT = 85;
+export const DISK_CRITICAL_PERCENT = 95;

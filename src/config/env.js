@@ -50,11 +50,14 @@ export const env = {
       aldek: process.env.HB_SVC_ALDEK,
       karim: process.env.HB_SVC_KARIM,
       wafacard: process.env.HB_SVC_WAFACARD,
+      durjewels: process.env.HB_SVC_DURJEWELS,
+      jeeda: process.env.HB_SVC_JEEDA,
     },
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
     telegramChatId: process.env.TELEGRAM_CHAT_ID,
     cpuLimit: Number(process.env.CPU_LIMIT) || 90,
     ramLimit: Number(process.env.RAM_LIMIT) || 90,
+    diskLimit: Number(process.env.DISK_LIMIT) || 85,
   },
 };
 

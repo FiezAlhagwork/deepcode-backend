@@ -1,4 +1,4 @@
-import { HEALTH_WARN_PERCENT, PROJECTS } from "./monitoring.config.js";
+import { DISK_CRITICAL_PERCENT, DISK_WARN_PERCENT, HEALTH_WARN_PERCENT, PROJECTS } from "./monitoring.config.js";
 import { getServer } from "./monitoring.hardbrain.js";
 import { getUptime24h } from "./monitoring.history.js";
 import { checker } from "./monitoring.checker.js";
@@ -11,20 +11,23 @@ const isDown = (part) => Boolean(part) && !part.error && part.up === false;
 // Unknown ≠ down, so these are yellow, never red.
 const needsAttention = (part) => Boolean(part) && Boolean(part.error || part.stale);
 
+const diskUsed = (disk) => (disk && !disk.error ? disk.usedPercent : null);
+
 /**
- * red    — server not running, or server ping / api / web down
- * yellow — worker down, CPU or RAM above 80%, or any part stale/error
+ * red    — server not running, server ping / api / web down, or disk above 95%
+ * yellow — worker down, CPU or RAM above 80%, disk above 85%, or any part stale/error
  * green  — otherwise
  * Red checks only use parts that actually have data.
  */
-export const computeHealth = ({ server, serverPing, api, worker, web }) => {
+export const computeHealth = ({ server, serverPing, api, worker, disk, web }) => {
   const serverHasData = Boolean(server) && !server.error;
 
   if (
     (serverHasData && server.status !== "running") ||
     isDown(serverPing) ||
     isDown(api) ||
-    isDown(web)
+    isDown(web) ||
+    diskUsed(disk) > DISK_CRITICAL_PERCENT
   ) {
     return "red";
   }
@@ -32,7 +35,8 @@ export const computeHealth = ({ server, serverPing, api, worker, web }) => {
   if (
     isDown(worker) ||
     (serverHasData && (server.cpu > HEALTH_WARN_PERCENT || server.ram > HEALTH_WARN_PERCENT)) ||
-    [server, serverPing, api, worker, web].some(needsAttention)
+    diskUsed(disk) > DISK_WARN_PERCENT ||
+    [server, serverPing, api, worker, disk, web].some(needsAttention)
   ) {
     return "yellow";
   }
@@ -63,7 +67,8 @@ export const getOverview = async () => {
     const { fetchedAt: serverFetchedAt, lastError: _lastError, ...server } = servers[index];
     const checkTimes = [];
 
-    const part = (name, enabled) => {
+    const { checks } = project;
+    const part = (name, enabled, { withUptime = true } = {}) => {
       if (!enabled) return null;
       const view = checker.view(project.key, name);
       if (!view) return { error: "no_data" };
@@ -71,14 +76,16 @@ export const getOverview = async () => {
 
       const { checkedAt, ...rest } = view;
       checkTimes.push(checkedAt);
-      return { ...rest, uptime24h: uptime[`${project.key}:${name}`] ?? null };
+      return withUptime ? { ...rest, uptime24h: uptime[`${project.key}:${name}`] ?? null } : rest;
     };
 
     const parts = {
       server,
-      serverPing: part("serverPing", true),
-      api: part("api", Boolean(project.checks.api)),
-      worker: part("worker", Boolean(project.checks.api && project.checks.worker)),
+      serverPing: part("serverPing", checks.ping !== null),
+      api: part("api", Boolean(checks.api)),
+      worker: part("worker", Boolean(checks.api && checks.worker)),
+      // A reading, not up/down: no uptime24h.
+      disk: part("disk", Boolean(checks.api && checks.disk), { withUptime: false }),
       web: part("web", true),
     };
 

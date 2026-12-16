@@ -174,3 +174,57 @@ test("a failing save doesn't stop alerts, and a failing project doesn't stop the
   assert.equal(alerts.length, 1);
   assert.match(alerts[0], /Aldek — Website is DOWN/);
 });
+
+test("ping goes to checks.ping when set, and is skipped when it's null", async () => {
+  const PROXIED = { ...ALDEK, key: "jeeda", checks: { ...ALDEK.checks, ping: "203.0.113.7" } };
+  const NO_PING = { ...ALDEK, key: "nop", checks: { ...ALDEK.checks, ping: null } };
+  const { checker, fake, run } = setup({ projects: [PROXIED, NO_PING] });
+  await run();
+
+  assert.deepEqual(fake.probedHosts, ["203.0.113.7:443"]);
+  assert.equal(checker.view("nop", "serverPing"), null);
+  assert.ok(!fake.saved.some((row) => row.project === "nop" && row.part === "serverPing"));
+});
+
+test("disk: keeps the latest reading, alerts once above DISK_LIMIT and once when it drops", async () => {
+  const EGO_DISK = { ...EGO, checks: { ...EGO.checks, disk: true } };
+  const { checker, fake, run } = setup({ projects: [EGO_DISK] });
+  const healthWithDisk = (usedPercent) => ({ ...fake.health, disk: { usedPercent, freeGb: 4, totalGb: 40 } });
+
+  fake.health = healthWithDisk(60);
+  await run();
+  assert.equal(checker.view("ego", "disk").usedPercent, 60);
+  assert.ok(!fake.saved.some((row) => row.part === "disk"), "a disk reading is not an up/down result");
+
+  fake.health = healthWithDisk(90);
+  await run();
+  await run();
+  await run();
+  assert.deepEqual(fake.alerts, ["⚠️ Ego Delivery — Disk is almost full\nused 90% · 4 GB free of 40 GB"]);
+
+  // Not reported for a while: shown as such, and no resolved alert.
+  fake.health = { ...healthWithDisk(90), disk: { error: "not_reported" } };
+  await run();
+  assert.deepEqual(checker.view("ego", "disk"), { error: "not_reported" });
+  assert.equal(fake.alerts.length, 1);
+
+  fake.health = healthWithDisk(70);
+  await run();
+  assert.equal(fake.alerts.length, 2);
+  assert.match(fake.alerts[1], /^✅ Ego Delivery — resolved: Disk is almost full/);
+});
+
+test("disk: a reading older than 3 intervals is stale; projects without disk have none", async () => {
+  const EGO_DISK = { ...EGO, checks: { ...EGO.checks, disk: true } };
+  const { checker, fake, run } = setup({ projects: [EGO_DISK, ALDEK] });
+  fake.health = { ...fake.health, disk: { usedPercent: 50, freeGb: null, totalGb: null } };
+  await run();
+
+  assert.equal(checker.view("ego", "disk").stale, false);
+  assert.equal(checker.view("aldek", "disk"), null);
+
+  fake.clock += 4 * 60_000;
+  const view = checker.view("ego", "disk");
+  assert.equal(view.stale, true);
+  assert.ok(view.lastCheckedAt);
+});

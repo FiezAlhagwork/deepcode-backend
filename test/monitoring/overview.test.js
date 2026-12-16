@@ -13,10 +13,11 @@ beforeEach(() => {
 });
 
 const upView = { up: true, ms: 150, msg: "", stale: false, checkedAt: Date.now() };
+const diskView = { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false, checkedAt: Date.now() };
 
 /** Fakes the checker's state and the uptime aggregation for one test. */
 const fakeSources = (t, { views = {}, uptimeGroups = [] } = {}) => {
-  t.mock.method(checker, "view", (project, part) => views[`${project}:${part}`] ?? upView);
+  t.mock.method(checker, "view", (project, part) => views[`${project}:${part}`] ?? (part === "disk" ? diskView : upView));
   t.mock.method(MonitorCheck, "aggregate", async () => uptimeGroups);
 };
 
@@ -30,16 +31,18 @@ test("toUptimeMap turns up/total counts into percentages", () => {
   );
 });
 
-test("returns all projects in order; Aldek and Karim have api/worker null", async (t) => {
+test("returns all projects in order; website-only projects have api/worker/disk null", async (t) => {
   mockFetch(t, hardbrain({ hbDefault: hbBody({ cpu: 0.124, usedGb: 4.94, totalGb: 12 }) }));
   fakeSources(t, { uptimeGroups: [{ _id: { project: "ego", part: "api" }, total: 1440, up: 1439 }] });
 
   const overview = await getOverview();
 
-  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard"]);
-  const [ego, aldek, karim, wafacard] = overview;
+  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda"]);
+  const [ego, aldek, karim, wafacard, durjewels, jeeda] = overview;
   assert.equal(wafacard.api.up, true);
   assert.equal(wafacard.worker.up, true);
+  assert.deepEqual(wafacard.disk, { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false });
+  assert.deepEqual(ego.disk, { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false });
 
   assert.equal(ego.health, "green");
   assert.deepEqual(ego.server, {
@@ -51,11 +54,23 @@ test("returns all projects in order; Aldek and Karim have api/worker null", asyn
   assert.equal("checkedAt" in ego.web, false);
   assert.ok(!Number.isNaN(Date.parse(ego.updatedAt)));
 
-  for (const project of [aldek, karim]) {
+  for (const project of [aldek, karim, durjewels, jeeda]) {
     assert.equal(project.api, null);
     assert.equal(project.worker, null);
+    assert.equal(project.disk, null);
     assert.equal(project.web.up, true);
   }
+  // Jeeda is behind Cloudflare: no server ping until its real IP is configured.
+  assert.equal(jeeda.serverPing, null);
+  assert.equal(durjewels.serverPing.up, true);
+});
+
+test("a disk reading above 95% turns the card red", async (t) => {
+  mockFetch(t, hardbrain());
+  fakeSources(t, { views: { "ego:disk": { ...diskView, usedPercent: 96.5 } } });
+  const [ego] = await getOverview();
+  assert.equal(ego.disk.usedPercent, 96.5);
+  assert.equal(ego.health, "red");
 });
 
 test("never returns HardBrain uptime or any credential", async (t) => {

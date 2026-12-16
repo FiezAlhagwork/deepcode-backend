@@ -69,7 +69,7 @@ backend/
         monitoring.service.js    # getOverview(), computeHealth()
         monitoring.controller.js
         monitoring.routes.js     # GET /overview (admin)
-      health/                    # GET /api/health — this backend's own liveness, for an external uptime service
+      health/                    # GET /api/health — this backend's own liveness + disk, for an external uptime service and the deepcode card
         health.service.js
         health.controller.js
         health.routes.js
@@ -109,6 +109,7 @@ backend/
   test/                         # node:test suites (npm test); setup-env.js loads fixed fake env first
     setup-env.js
     monitoring/                 # fetch is always mocked — tests never call real upstream APIs
+    health/                     # /api/health shape (incl. checks.disk) stays readable by the monitoring checker
   .env
   .env.example                  # every env var with a placeholder — update it whenever you add one
   package.json
@@ -283,7 +284,7 @@ A site visitor submits name/email/phone/message with **no login required** — s
 - Real CAPTCHA (Cloudflare Turnstile) was deliberately deferred — it needs frontend widget integration beyond this repo's scope; honeypot is the interim defense.
 
 ### ✅ `monitoring` — project monitoring for the dashboard
-One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`, `deepcode` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS (HardBrain `deepcode-kvm-111`, shared with the company website), separate from the other monitored projects' servers. The `deepcode` card is that server itself: HardBrain CPU/RAM + the website check, with no ping (`checks.ping: null` — the checker can't meaningfully ping, or report the death of, the machine it runs on; the external uptime service on `GET /api/health` covers that).
+One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`, `deepcode` — defined only in `monitoring.config.js`, with the URLs to check). Everything runs inside this backend — there is no Uptime Kuma or other external monitoring tool (see Decisions Log). This backend runs on its own VPS (HardBrain `deepcode-kvm-111`, shared with the company website), separate from the other monitored projects' servers. The `deepcode` card is that server itself: HardBrain CPU/RAM, the website check, and this backend's own public health endpoint (`https://deepcodesolution.com/api/health` — nginx serves the backend under `/api` on the site's domain) as `api` + `disk`, with no ping (`checks.ping: null` — the checker can't meaningfully ping, or report the death of, the machine it runs on; the external uptime service on `GET /api/health` covers that).
 - **Background checker** (`monitoring.checker.js`, started from `server.js` after the DB connects, every 60s): per project, in parallel —
   - `web`: GET the site URL, redirects followed, up = final status < 400.
   - `api` (projects with a health URL): GET it, up = HTTP 200 + `status: "ok"` (top-level, Wafacard-style, or under `data`, Ego-style).
@@ -297,7 +298,7 @@ One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`,
 - **Telegram alerts** (`monitoring.alerts.js`), sent once per transition: a part DOWN (after 2 fails) / back UP (with outage duration); server conditions `not_running` / `cpu_high` (> `CPU_LIMIT`) / `ram_high` (> `RAM_LIMIT`) / `disk_high` (> `DISK_LIMIT`; a missing reading leaves it as it was) / `hardbrain_unreachable` (also after 2 consecutive checks) and their resolution. The `hardbrain_unreachable` alert shows the failure reason (`timeout`, `forbidden` → "check the HardBrain IP whitelist", `unauthorized` → "check HB_KEY / HB_SECRET") — never the last cached CPU/RAM, which would be stale; that reason reaches the alert via `getServer()`'s internal `lastError` field, which `getOverview()` strips from the response. Monitored servers are probed by **domain** by default, not a pinned IP: the hosting provider moved Aldek/Karim/Wafacard to new IPs once and the checks followed DNS with no change here. Pin an IP (`checks.ping`) only for a site behind a proxy/CDN. A missing HardBrain config (`not_configured`) never alerts. The bot token is in the Telegram request URL, so failures are logged by reason/status only.
 - `GET /api/monitoring/overview` — `admin`/`super_admin`. Reads the checker's state (never probes per request). Returns `data: [...]` in config order: `{ key, name, health, server, serverPing, api, worker, disk, web, updatedAt }`. `api`/`worker`/`disk`/`serverPing` are `null` when not configured for that project. `disk` data is `{ usedPercent, freeGb, totalGb, stale }` (`freeGb`/`totalGb` may be `null`). Each part is data (`{ up, pending?, ms, msg, stale, uptime24h }`, server: `{ status, online, cpu, ram, ramUsedGb, ramTotalGb, stale }`) or `{ error }` (`no_data` before the first check or with the checker off, `not_reported`, `api_unreachable`, HardBrain `unauthorized`/`forbidden`/`not_found`/`upstream_unavailable`/`timeout`/`network_error`/`bad_response`/`not_configured`). `updatedAt` = the OLDEST of the data times shown.
 - `health` (backend-computed): `red` = server status not `running` / `serverPing` / `api` / `web` down / disk > 95% (only judged on parts that have data); `yellow` = `worker` down / CPU or RAM > 80 / disk > 85% / any part `stale` or `error` (so `disk: not_reported` is yellow, like the worker); else `green`.
-- `GET /api/health` (`features/health/`) — public, no auth: `200 { status: "ok", database: "ok" }` or `503 DATABASE_UNAVAILABLE`. Meant for a free external uptime service, since the checker can't alert about its own backend going down.
+- `GET /api/health` (`features/health/`) — public, no auth: `200 { status: "ok", database: "ok", checks: { database: "ok", disk: { used_percent, free_gb, total_gb } } }` (`disk` left out if `statfs("/")` fails; top-level `database` kept for existing callers) or `503 DATABASE_UNAVAILABLE`. Meant for a free external uptime service, since the checker can't alert about its own backend going down; the `deepcode` card also reads it (same `checks.disk` shape every project's health endpoint uses).
 - Pending: `durjewels` has no health endpoint yet (`api: null`) — once `https://api.durjewels.com/api/v1/health` is live, set `api` to it and `worker`/`disk` to `true`. `monitoring-health-spec.md` (repo root, not committed) is the message for the projects' backend developers describing the health shape.
 - Adding a project: one entry in `monitoring.config.js` + an `HB_SVC_*` var in `config/env.js` and `.env.example`.
 - Not documented in `API.md` yet — per that file's rule, add these endpoints once they've been manually verified via Postman.

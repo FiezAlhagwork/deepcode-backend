@@ -76,11 +76,18 @@ export const PROJECTS = [
     // Our own server: this backend and the company website run on it. The
     // checker runs here too, so it can't report this server going down (or
     // ping it meaningfully) — an external uptime service on GET /api/health
-    // covers that. The card adds HardBrain CPU/RAM and the website check.
+    // covers that. The card adds HardBrain CPU/RAM, the website, this
+    // backend's own public health endpoint (MongoDB) and the disk.
     key: "deepcode",
     name: "DeepCode",
     svcId: env.monitoring.svc.deepcode,
-    checks: { web: "https://deepcodesolution.com", api: null, worker: false, ping: null },
+    checks: {
+      web: "https://deepcodesolution.com",
+      api: "https://deepcodesolution.com/api/health",
+      worker: false,
+      disk: true,
+      ping: null,
+    },
   },
 ];
 

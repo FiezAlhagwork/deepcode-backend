@@ -12,7 +12,7 @@
  * upstream isn't hit on every request. Concurrent callers during a fetch
  * share the same in-flight promise.
  */
-export const createTtlCache = ({ ttlMs, now = Date.now }) => {
+export const createTtlCache = ({ ttlMs, now = () => Date.now() }) => {
   const entries = new Map();
 
   const load = async (key, fetcher) => {

@@ -55,7 +55,8 @@ const fetchServer = async (svcId) => {
 
 /**
  * Cached (30s) server state for one HardBrain service. Never throws:
- * resolves to the mapped server plus `stale`/`lastSuccessAt`, or to
+ * resolves to the mapped server plus `stale` (and, when stale, `lastSuccessAt`
+ * and the internal `lastError` reason, used for alert text only), or to
  * `{ error }` when there's no good value to fall back to.
  */
 export const getServer = async (svcId) => {
@@ -68,7 +69,10 @@ export const getServer = async (svcId) => {
   return {
     ...result.value,
     stale: result.stale,
-    ...(result.stale && { lastSuccessAt: new Date(result.lastSuccessAt).toISOString() }),
+    ...(result.stale && {
+      lastSuccessAt: new Date(result.lastSuccessAt).toISOString(),
+      lastError: result.error,
+    }),
     fetchedAt: result.fetchedAt,
   };
 };

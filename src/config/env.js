@@ -49,6 +49,7 @@ export const env = {
       ego: process.env.HB_SVC_EGO,
       aldek: process.env.HB_SVC_ALDEK,
       karim: process.env.HB_SVC_KARIM,
+      wafacard: process.env.HB_SVC_WAFACARD,
     },
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
     telegramChatId: process.env.TELEGRAM_CHAT_ID,

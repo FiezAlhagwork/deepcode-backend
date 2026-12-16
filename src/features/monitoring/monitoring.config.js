@@ -13,8 +13,8 @@ import { env } from "../../config/env.js";
  *   health response (`checks.queue`), `false` to not monitor a worker.
  * - The server ping is a TCP connect to the web URL's host on port 443.
  *
- * To add a project later (e.g. Wafacard): add an entry here plus its
- * `HB_SVC_*` var in config/env.js and .env.example.
+ * To add a project: add an entry here plus its `HB_SVC_*` var in
+ * config/env.js and .env.example.
  */
 export const PROJECTS = [
   {
@@ -38,6 +38,16 @@ export const PROJECTS = [
     name: "Karim Travel",
     svcId: env.monitoring.svc.karim,
     checks: { web: "https://karim-tourism.com/en", api: null, worker: false },
+  },
+  {
+    key: "wafacard",
+    name: "Wafacard",
+    svcId: env.monitoring.svc.wafacard,
+    checks: {
+      web: "https://wafacard.app/",
+      api: "https://api.wafacard.app/api/v1/health",
+      worker: true,
+    },
   },
 ];
 

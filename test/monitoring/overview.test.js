@@ -30,14 +30,16 @@ test("toUptimeMap turns up/total counts into percentages", () => {
   );
 });
 
-test("returns all 3 projects in order; Aldek and Karim have api/worker null", async (t) => {
+test("returns all projects in order; Aldek and Karim have api/worker null", async (t) => {
   mockFetch(t, hardbrain({ hbDefault: hbBody({ cpu: 0.124, usedGb: 4.94, totalGb: 12 }) }));
   fakeSources(t, { uptimeGroups: [{ _id: { project: "ego", part: "api" }, total: 1440, up: 1439 }] });
 
   const overview = await getOverview();
 
-  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim"]);
-  const [ego, aldek, karim] = overview;
+  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard"]);
+  const [ego, aldek, karim, wafacard] = overview;
+  assert.equal(wafacard.api.up, true);
+  assert.equal(wafacard.worker.up, true);
 
   assert.equal(ego.health, "green");
   assert.deepEqual(ego.server, {

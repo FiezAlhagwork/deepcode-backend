@@ -19,3 +19,9 @@ export const updateContactStatus = async (id, status) => {
   if (!message) throw new AppError("Contact message not found.", 404, "CONTACT_NOT_FOUND");
   return message;
 };
+
+export const deleteContactMessage = async (id) => {
+  const message = await Contact.findByIdAndDelete(id);
+  if (!message) throw new AppError("Contact message not found.", 404, "CONTACT_NOT_FOUND");
+  return message;
+};

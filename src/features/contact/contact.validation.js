@@ -10,7 +10,14 @@ import { phoneSchema } from "../../utils/phone.js";
 // see contact.controller.js. It is never persisted (contact.model.js has no
 // matching field, and the controller never passes it through anyway).
 export const createContactSchema = z.object({
-  name: z.string().trim().min(1, "Name is required.").max(200),
+  // No real name contains < or >. `message` stays free text on purpose: a
+  // customer may paste code, and the frontend only ever renders plain text.
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name is required.")
+    .max(200)
+    .regex(/^[^<>]*$/, "Name cannot contain < or >."),
   email: z.string().trim().toLowerCase().email("A valid email address is required.").max(254),
   phone: phoneSchema,
   message: z.string().trim().min(1, "Message is required.").max(2000),

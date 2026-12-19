@@ -13,6 +13,7 @@ import {
   createContactMessage,
   listContactMessages,
   updateContactStatus,
+  deleteContactMessage,
 } from "./contact.controller.js";
 
 const router = Router();
@@ -45,6 +46,15 @@ router.patch(
   validate(contactIdParamSchema, "params"),
   validate(updateContactStatusSchema),
   updateContactStatus,
+);
+
+router.delete(
+  "/:id",
+  requireAuth,
+  requireRole("admin", "super_admin"),
+  writeRateLimit,
+  validate(contactIdParamSchema, "params"),
+  deleteContactMessage,
 );
 
 export default router;

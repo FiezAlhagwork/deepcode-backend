@@ -584,7 +584,7 @@ Public "contact us" form — no login required. Stored locally as a lead for the
   "message": "I'd like to ask about your hosting plans."
 }
 ```
-`phone` must be a full international number (leading `+`, e.g. compose it from a country-code selector on the frontend) — see the Phone Numbers note at the end of this section. `email`/`phone`/`message` are all required.
+`phone` must be a full international number (leading `+`, e.g. compose it from a country-code selector on the frontend) — see the Phone Numbers note at the end of this section. `name`/`email`/`phone`/`message` are all required. `name` can't contain `<` or `>`; `message` is free text and may contain HTML, so always render it as plain text.
 
 The request body also accepts an optional `website` field — **this is a honeypot, not a real field.** It must stay empty and hidden (e.g. `display:none` / off-screen positioning) on the frontend; a filled value is treated as a bot and the message is silently discarded (the response still looks like a normal success, so don't rely on the response shape to detect this — check your database if a submission seems to have vanished).
 

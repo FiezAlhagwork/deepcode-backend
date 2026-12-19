@@ -26,6 +26,7 @@ backend/
     config/
       env.js
       db.js                     # Mongoose connection
+      trustedProxies.js         # nginx + Cloudflare ranges for Express `trust proxy` (what makes req.ip the real visitor)
     features/
       categories/                # Groups projects; slug entered manually by the admin
         category.model.js
@@ -53,7 +54,7 @@ backend/
         contact.model.js
         contact.service.js
         contact.controller.js
-        contact.routes.js        # POST is public; GET/PATCH are admin-only
+        contact.routes.js        # POST is public; GET/PATCH/DELETE are admin-only
         contact.validation.js    # includes the `website` honeypot field
       monitoring/                # Project monitoring: built-in background checker + HardBrain CPU/RAM + Telegram alerts
         monitoring.config.js     # the ONE place for the project list (URLs to check, HardBrain svcId) + timings
@@ -109,6 +110,8 @@ backend/
   test/                         # node:test suites (npm test); setup-env.js loads fixed fake env first
     setup-env.js
     monitoring/                 # fetch is always mocked — tests never call real upstream APIs
+    contact/                    # submission rules + deletion
+    config/                     # req.ip behind nginx + Cloudflare
     health/                     # /api/health shape (incl. checks.disk) stays readable by the monitoring checker
   .env
   .env.example                  # every env var with a placeholder — update it whenever you add one
@@ -279,6 +282,8 @@ A site visitor submits name/email/phone/message with **no login required** — s
 - Schema: `name`, `email`, `phone`, `message` (all required), `status` (`pending`/`contacted`, default `pending`)
 - `POST /api/contact` — public, no auth. Rate-limited to 5/hour per IP (plain IP-based keying — there's no session to key by here, unlike `requests`' per-account limiter). Includes a `website` honeypot field in `contact.validation.js`: a real visitor's frontend never shows or fills it (kept empty/hidden via CSS), but a simple bot that auto-fills every field will. `contact.controller.js#createContactMessage` checks it *before* calling the service — if it's non-empty, the response looks like a normal `201` success, but nothing is actually created, so the bot gets no signal it was caught. Both branches return the exact same `data: null` body (the created document is never echoed back) so the two are genuinely indistinguishable.
 - `GET /api/contact` / `PATCH /api/contact/:id/status` — `admin`/`super_admin` only, same paginated-list + status-lifecycle shape as `requests` (no role-branching needed here, since there's no "my messages" concept for an anonymous submitter).
+- `DELETE /api/contact/:id` — `admin`/`super_admin`; **hard delete** (the public form collects spam and probes; unlike `requests`, there's no account history to keep).
+- `name` rejects `<`/`>` (no real name has them). `message` is deliberately free text: HTML is stored as written and is harmless because the frontend renders it as plain text — never render it with `dangerouslySetInnerHTML`.
 - `phone` uses the same `utils/phone.js#phoneSchema` as `requests` (see Decisions Log for why) — the frontend is expected to always compose a full international number via a country-code selector, so a bare local-format number (no `+`) is rejected rather than guessed at.
 - Real CAPTCHA (Cloudflare Turnstile) was deliberately deferred — it needs frontend widget integration beyond this repo's scope; honeypot is the interim defense.
 
@@ -359,3 +364,7 @@ One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`,
   - **A part whose state couldn't be verified (`error`) is yellow, not red** — "couldn't check" isn't "down"; red is reserved for confirmed outages.
   - **Introduced the project's first test setup: Node's built-in `node:test`** (`npm test`, no new dependencies). `test/setup-env.js` is loaded via `--import` and sets fixed fake env values before `config/env.js` runs (dotenv never overrides already-set vars), so tests never touch the real database/Clerk/Cloudinary/HardBrain/Telegram or a monitored site. `fetch` is mocked with `t.mock.method(globalThis, "fetch", ...)`, Mongoose model statics with `t.mock.method(Model, "aggregate", ...)`, and the checker takes its probes/storage/notifier as injectable dependencies (`createChecker({...})`). Follow this pattern for any future tests.
   - Added `.env.example` (none existed before) listing every env var with placeholder values.
+- Contact-form hardening, after an unknown party ran a security scan against it (XSS payloads, rate-limit bursts; 2026-11-13 and 2026-11-19 — nothing executed):
+  - **`trust proxy` is an address list (`config/trustedProxies.js`), not the hop count `1` it was before.** Production has two proxies (Cloudflare, then nginx), so `1` made `req.ip` a Cloudflare address: one visitor was spread over several rate-limit counters while unrelated visitors shared them. A hop count of `2` was rejected: a request sent straight to the server, around Cloudflare, could then forge its own IP. Needs nginx to append to the header (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`).
+  - **HTML is rejected in `name` only, not sanitized or rejected in `message`** (owner's choice) — output escaping is the actual XSS defense, and a customer may legitimately paste code.
+  - **Added `DELETE /api/contact/:id`**, so probe/spam messages can be removed from the dashboard.

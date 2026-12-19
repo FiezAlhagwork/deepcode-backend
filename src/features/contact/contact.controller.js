@@ -42,3 +42,12 @@ export const updateContactStatus = async (req, res, next) => {
     next(error);
   }
 };
+
+export const deleteContactMessage = async (req, res, next) => {
+  try {
+    const message = await contactService.deleteContactMessage(req.params.id);
+    return sendSuccess(res, message, "Contact message deleted.");
+  } catch (error) {
+    next(error);
+  }
+};

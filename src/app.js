@@ -5,6 +5,7 @@ import morgan from "morgan";
 import rateLimit from "express-rate-limit";
 import { clerkMiddleware } from "@clerk/express";
 import { env } from "./config/env.js";
+import { TRUSTED_PROXIES } from "./config/trustedProxies.js";
 import resellerRoutes from "./features/reseller/reseller.routes.js";
 import authRoutes from "./features/auth/auth.routes.js";
 import usersRoutes from "./features/users/user.routes.js";
@@ -22,11 +23,10 @@ import { AppError } from "./utils/AppError.js";
 
 const app = express();
 
-// Trust the first hop in front of the app (reverse proxy/load balancer) so
-// `req.ip`/`X-Forwarded-*` reflect the real client — required for
-// express-rate-limit (below) to key limits by actual client IP instead of
-// the proxy's IP in production. Harmless locally (no proxy present).
-app.set("trust proxy", 1);
+// Trust nginx and Cloudflare (and nothing else) so `req.ip` is the real
+// visitor — every IP-based rate limit keys on it. Harmless locally (no proxy
+// present). See config/trustedProxies.js.
+app.set("trust proxy", TRUSTED_PROXIES);
 
 app.use(helmet());
 

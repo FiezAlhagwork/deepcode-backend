@@ -58,12 +58,16 @@ export const PROJECTS = [
     },
   },
   {
-    // No health endpoint yet: once https://api.durjewels.com/api/v1/health is
-    // live, set `api` to it and `disk` to true. It has no queue worker.
+    // No queue worker, so its health endpoint doesn't report `queue`.
     key: "durjewels",
     name: "Dur Jewels",
     svcId: env.monitoring.svc.durjewels,
-    checks: { web: "https://durjewels.com", api: null, worker: false },
+    checks: {
+      web: "https://durjewels.com",
+      api: "https://api.durjewels.com/api/v1/health",
+      worker: false,
+      disk: true,
+    },
   },
   {
     // Behind Cloudflare: pinging the domain would reach Cloudflare and stay

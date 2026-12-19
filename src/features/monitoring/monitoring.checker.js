@@ -1,5 +1,11 @@
 import { env } from "../../config/env.js";
-import { CHECK_INTERVAL_MS, PROJECTS, STALE_AFTER_MS } from "./monitoring.config.js";
+import {
+  CHECK_INTERVAL_MS,
+  DISK_CRITICAL_PERCENT,
+  DISK_WARN_PERCENT,
+  PROJECTS,
+  STALE_AFTER_MS,
+} from "./monitoring.config.js";
 import { probeHealth, probeTcp, probeWebsite } from "./monitoring.probes.js";
 import { getServer } from "./monitoring.hardbrain.js";
 import { recordChecks } from "./monitoring.history.js";
@@ -44,36 +50,56 @@ export const createChecker = ({
     ]);
     const at = now();
 
-    const recordPart = (part, result) => {
+    // Returns the transition it caused (or null). `coveredBy` is the
+    // transition of another part with the same cause: no second alert for it.
+    const recordPart = (part, result, coveredBy = null) => {
       const key = `${project.key}:${part}`;
       if (result.error) {
         parts.recordError(key, result.error, at);
-        return;
+        return null;
       }
       const transition = parts.record(key, result, at);
       history.push({ project: project.key, part, up: result.up, ms: result.ms, checkedAt: new Date(at) });
-      if (transition) alerts.push(formatPartAlert(project, part, transition, result, at));
+      if (transition && transition.type !== coveredBy?.type) {
+        alerts.push(formatPartAlert(project, part, transition, result, at));
+      }
+      return transition;
     };
 
     recordPart("web", webResult);
     if (pingResult) recordPart("serverPing", pingResult);
     if (healthResult) {
-      recordPart("api", healthResult.api);
-      if (worker) recordPart("worker", healthResult.worker);
+      // A dead worker makes the health endpoint itself fail (503), and the API
+      // alert already names the queue.
+      const apiTransition = recordPart("api", healthResult.api);
+      if (worker) recordPart("worker", healthResult.worker, apiTransition);
     }
 
-    const recordCondition = (condition, isProblem, details = server) => {
+    const recordCondition = (condition, isProblem) => {
       const transition = conditions.record(`${project.key}:${condition}`, { up: !isProblem }, at);
-      if (transition) alerts.push(formatConditionAlert(project, condition, transition, details));
+      if (transition) alerts.push(formatConditionAlert(project, condition, transition, server));
+    };
+
+    // Two levels, one message: when both change in the same check, only the
+    // urgent one is sent on the way up and only the warning on the way down.
+    const recordDisk = (reading) => {
+      const record = (condition, limit) =>
+        conditions.record(`${project.key}:${condition}`, { up: reading.usedPercent < limit }, at);
+      const high = record("disk_high", DISK_WARN_PERCENT);
+      const critical = record("disk_critical", DISK_CRITICAL_PERCENT);
+
+      const useCritical = critical && !(high && critical.type === "recovered");
+      const transition = useCritical ? critical : high;
+      if (transition) {
+        alerts.push(formatConditionAlert(project, useCritical ? "disk_critical" : "disk_high", transition, reading));
+      }
     };
 
     if (healthResult && disk) {
       const reading = healthResult.disk;
       readings.set(`${project.key}:disk`, { ...reading, checkedAt: at });
-      // No reading (not reported / API down) leaves the disk alert as it was.
-      if (!reading.error) {
-        recordCondition("disk_high", reading.usedPercent > env.monitoring.diskLimit, reading);
-      }
+      // No reading (not reported / API down) leaves the disk alerts as they were.
+      if (!reading.error) recordDisk(reading);
     }
 
     // Only alert on HardBrain problems that are actual failures — a missing

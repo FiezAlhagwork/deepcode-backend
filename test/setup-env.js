@@ -29,7 +29,6 @@ const testEnv = {
   MONITORING_ENABLED: "false",
   CPU_LIMIT: "90",
   RAM_LIMIT: "90",
-  DISK_LIMIT: "85",
 };
 
 Object.assign(process.env, testEnv);

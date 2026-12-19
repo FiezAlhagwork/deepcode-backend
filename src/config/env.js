@@ -58,7 +58,6 @@ export const env = {
     telegramChatId: process.env.TELEGRAM_CHAT_ID,
     cpuLimit: Number(process.env.CPU_LIMIT) || 90,
     ramLimit: Number(process.env.RAM_LIMIT) || 90,
-    diskLimit: Number(process.env.DISK_LIMIT) || 85,
   },
 };
 

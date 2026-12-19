@@ -70,7 +70,7 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal(durjewels.serverPing.up, true);
 });
 
-test("a disk reading above 95% turns the card red", async (t) => {
+test("a disk reading above 90% turns the card red", async (t) => {
   mockFetch(t, hardbrain());
   fakeSources(t, { views: { "ego:disk": { ...diskView, usedPercent: 96.5 } } });
   const [ego] = await getOverview();

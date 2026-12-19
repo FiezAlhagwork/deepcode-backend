@@ -186,36 +186,93 @@ test("ping goes to checks.ping when set, and is skipped when it's null", async (
   assert.ok(!fake.saved.some((row) => row.project === "nop" && row.part === "serverPing"));
 });
 
-test("disk: keeps the latest reading, alerts once above DISK_LIMIT and once when it drops", async () => {
-  const EGO_DISK = { ...EGO, checks: { ...EGO.checks, disk: true } };
+const EGO_DISK = { ...EGO, checks: { ...EGO.checks, disk: true } };
+const withDisk = (fake, usedPercent) => ({ ...fake.health, disk: { usedPercent, freeGb: 4, totalGb: 40 } });
+
+test("disk: keeps the latest reading, warns once from 80% and once when it drops", async () => {
   const { checker, fake, run } = setup({ projects: [EGO_DISK] });
-  const healthWithDisk = (usedPercent) => ({ ...fake.health, disk: { usedPercent, freeGb: 4, totalGb: 40 } });
 
-  fake.health = healthWithDisk(60);
+  fake.health = withDisk(fake, 79.9);
   await run();
-  assert.equal(checker.view("ego", "disk").usedPercent, 60);
+  await run();
+  assert.equal(checker.view("ego", "disk").usedPercent, 79.9);
   assert.ok(!fake.saved.some((row) => row.part === "disk"), "a disk reading is not an up/down result");
+  assert.deepEqual(fake.alerts, []);
 
-  fake.health = healthWithDisk(90);
+  fake.health = withDisk(fake, 80);
   await run();
   await run();
   await run();
-  assert.deepEqual(fake.alerts, ["⚠️ Ego Delivery — Disk is almost full\nused 90% · 4 GB free of 40 GB"]);
+  assert.deepEqual(fake.alerts, ["⚠️ Ego Delivery — Disk is almost full\nused 80% · 4 GB free of 40 GB"]);
 
   // Not reported for a while: shown as such, and no resolved alert.
-  fake.health = { ...healthWithDisk(90), disk: { error: "not_reported" } };
+  fake.health = { ...fake.health, disk: { error: "not_reported" } };
   await run();
   assert.deepEqual(checker.view("ego", "disk"), { error: "not_reported" });
   assert.equal(fake.alerts.length, 1);
 
-  fake.health = healthWithDisk(70);
+  fake.health = withDisk(fake, 70);
   await run();
   assert.equal(fake.alerts.length, 2);
   assert.match(fake.alerts[1], /^✅ Ego Delivery — resolved: Disk is almost full/);
 });
 
+test("disk: warning, then urgent from 90%, then each level resolves", async () => {
+  const { fake, run } = setup({ projects: [EGO_DISK] });
+  for (const usedPercent of [85, 85, 90, 90, 85, 70]) {
+    fake.health = withDisk(fake, usedPercent);
+    await run();
+  }
+  assert.deepEqual(
+    fake.alerts.map((text) => text.split("\n")[0]),
+    [
+      "⚠️ Ego Delivery — Disk is almost full",
+      "🔴 Ego Delivery — Disk is critically full",
+      "✅ Ego Delivery — resolved: Disk is critically full",
+      "✅ Ego Delivery — resolved: Disk is almost full",
+    ],
+  );
+});
+
+test("disk: jumping past both levels (and back) sends one alert each way", async () => {
+  const { fake, run } = setup({ projects: [EGO_DISK] });
+  for (const usedPercent of [70, 92, 92, 70]) {
+    fake.health = withDisk(fake, usedPercent);
+    await run();
+  }
+  assert.deepEqual(
+    fake.alerts.map((text) => text.split("\n")[0]),
+    ["🔴 Ego Delivery — Disk is critically full", "✅ Ego Delivery — resolved: Disk is almost full"],
+  );
+});
+
+test("a dead worker that fails the health endpoint sends one alert, not two", async () => {
+  const { checker, fake, run } = setup({ projects: [EGO] });
+  const healthy = fake.health;
+  fake.health = {
+    api: { up: false, ms: 50, msg: "queue fail" },
+    worker: { up: false, ms: null, msg: "queue: fail" },
+  };
+  await run();
+  await run();
+  assert.equal(checker.view("ego", "worker").up, false);
+  assert.deepEqual(fake.alerts, ["🔴 Ego Delivery — API is DOWN\nqueue fail"]);
+
+  fake.health = healthy;
+  await run();
+  assert.equal(fake.alerts.length, 2);
+  assert.match(fake.alerts[1], /^🟢 Ego Delivery — API is back UP/);
+});
+
+test("a dead worker behind a healthy API still sends its own alert", async () => {
+  const { fake, run } = setup({ projects: [EGO] });
+  fake.health = { api: up, worker: { up: false, ms: null, msg: "queue: fail" } };
+  await run();
+  await run();
+  assert.deepEqual(fake.alerts, ["🔴 Ego Delivery — Worker is DOWN\nqueue: fail"]);
+});
+
 test("disk: a reading older than 3 intervals is stale; projects without disk have none", async () => {
-  const EGO_DISK = { ...EGO, checks: { ...EGO.checks, disk: true } };
   const { checker, fake, run } = setup({ projects: [EGO_DISK, ALDEK] });
   fake.health = { ...fake.health, disk: { usedPercent: 50, freeGb: null, totalGb: null } };
   await run();

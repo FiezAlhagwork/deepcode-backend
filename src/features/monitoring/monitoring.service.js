@@ -13,9 +13,14 @@ const needsAttention = (part) => Boolean(part) && Boolean(part.error || part.sta
 
 const diskUsed = (disk) => (disk && !disk.error ? disk.usedPercent : null);
 
+// Projects leave `checks.disk` out when they can't read the disk; agreed with
+// their developers that this is "no data", not a problem.
+const diskNeedsAttention = (disk) => needsAttention(disk) && disk.error !== "not_reported";
+
 /**
- * red    — server not running, server ping / api / web down, or disk above 95%
- * yellow — worker down, CPU or RAM above 80%, disk above 85%, or any part stale/error
+ * red    — server not running, server ping / api / web down, or disk at 90%+
+ * yellow — worker down, CPU or RAM above 80%, disk at 80%+, or any part
+ *          stale/error (except a disk that just isn't reported)
  * green  — otherwise
  * Red checks only use parts that actually have data.
  */
@@ -27,7 +32,7 @@ export const computeHealth = ({ server, serverPing, api, worker, disk, web }) =>
     isDown(serverPing) ||
     isDown(api) ||
     isDown(web) ||
-    diskUsed(disk) > DISK_CRITICAL_PERCENT
+    diskUsed(disk) >= DISK_CRITICAL_PERCENT
   ) {
     return "red";
   }
@@ -35,8 +40,9 @@ export const computeHealth = ({ server, serverPing, api, worker, disk, web }) =>
   if (
     isDown(worker) ||
     (serverHasData && (server.cpu > HEALTH_WARN_PERCENT || server.ram > HEALTH_WARN_PERCENT)) ||
-    diskUsed(disk) > DISK_WARN_PERCENT ||
-    [server, serverPing, api, worker, disk, web].some(needsAttention)
+    diskUsed(disk) >= DISK_WARN_PERCENT ||
+    diskNeedsAttention(disk) ||
+    [server, serverPing, api, worker, web].some(needsAttention)
   ) {
     return "yellow";
   }

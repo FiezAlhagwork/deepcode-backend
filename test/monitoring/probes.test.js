@@ -10,10 +10,12 @@ import {
 } from "../../src/features/monitoring/monitoring.probes.js";
 import { jsonResponse, mockFetch } from "./helpers.js";
 
-test("parseHealthBody reads the Wafacard (top-level) shape", () => {
+const noFailure = { message: null, failedChecks: [] };
+
+test("parseHealthBody reads the Wafa (top-level) shape", () => {
   assert.deepEqual(
     parseHealthBody({ status: "ok", checks: { database: "ok", cache: "ok", queue: "ok" } }),
-    { status: "ok", queue: "ok", disk: undefined },
+    { status: "ok", queue: "ok", disk: undefined, ...noFailure },
   );
 });
 
@@ -22,11 +24,14 @@ test("parseHealthBody reads the Ego (data-wrapped) shape, with and without queue
     status: "ok",
     queue: undefined,
     disk: undefined,
+    ...noFailure,
   });
   assert.deepEqual(parseHealthBody({ data: { status: "ok", checks: { queue: "down" } } }), {
     status: "ok",
     queue: "down",
     disk: undefined,
+    message: null,
+    failedChecks: ["queue down"],
   });
 });
 
@@ -98,12 +103,75 @@ test("health: queue ok → worker up; queue down → worker down", async (t) => 
   assert.equal(worker.msg, "queue: down");
 });
 
-test("health: HTTP 503 → api down, worker unknown", async (t) => {
-  mockFetch(t, () => jsonResponse({ status: "error" }, 503));
-  const { api, worker } = await probeHealth("https://api.test/health");
+test("health: HTTP 503 with nothing useful in the body → api down, worker unknown", async (t) => {
+  for (const response of [() => jsonResponse({ status: "error" }, 503), () => new Response("<html>", { status: 503 })]) {
+    mockFetch(t, response);
+    const { api, worker, disk } = await probeHealth("https://api.test/health");
+    assert.equal(api.up, false);
+    assert.equal(api.msg, "HTTP 503");
+    assert.deepEqual(worker, { error: "api_unreachable" });
+    assert.deepEqual(disk, { error: "api_unreachable" });
+    t.mock.restoreAll();
+  }
+});
+
+test("health: a Wafa / Dur Jewels 503 names the failed services and still gives worker and disk", async (t) => {
+  const disk = { used_percent: 27.5, free_gb: 69.5, total_gb: 95.8 };
+  let checks = { database: "fail", cache: "fail", queue: "ok", disk };
+  mockFetch(t, () => jsonResponse({ status: "fail", checks }, 503));
+
+  let result = await probeHealth("https://api.test/health");
+  assert.equal(result.api.up, false);
+  assert.equal(result.api.msg, "database fail, cache fail");
+  assert.equal(result.worker.up, true);
+  assert.equal(result.disk.usedPercent, 27.5);
+
+  checks = { database: "ok", cache: "ok", queue: "fail", disk };
+  result = await probeHealth("https://api.test/health");
+  assert.equal(result.api.msg, "queue fail");
+  assert.equal(result.worker.up, false);
+});
+
+test("health: an Ego 503 uses its own message and reads context.checks", async (t) => {
+  const message = "الخادم يعمل لكن هذه الخدمات لا تستجيب: قاعدة البيانات. أبلغ مسؤول السيرفر.";
+  mockFetch(t, () =>
+    jsonResponse(
+      { message, code: "SERVICE_UNAVAILABLE", context: { checks: { database: "failed", cache: "ok", queue: "ok" } } },
+      503,
+    ),
+  );
+
+  const { api, worker, disk } = await probeHealth("https://api.test/health");
   assert.equal(api.up, false);
-  assert.equal(api.msg, "HTTP 503");
-  assert.deepEqual(worker, { error: "api_unreachable" });
+  assert.equal(api.msg, message);
+  assert.equal(worker.up, true);
+  assert.deepEqual(disk, { error: "api_unreachable" });
+});
+
+test("health: our own 503 (DeepCode) uses error.message", async (t) => {
+  mockFetch(t, () =>
+    jsonResponse({ success: false, error: { message: "Database unavailable.", code: "DATABASE_UNAVAILABLE" } }, 503),
+  );
+  assert.equal((await probeHealth("https://api.test/health")).api.msg, "Database unavailable.");
+});
+
+test("health: a very long message is cut to 200 characters", async (t) => {
+  mockFetch(t, () => jsonResponse({ message: "x".repeat(5000) }, 500));
+  assert.equal((await probeHealth("https://api.test/health")).api.msg.length, 200);
+});
+
+test("health: waits 10 seconds for an answer, a website 8", async (t) => {
+  mockFetch(t, () => jsonResponse({ status: "ok" }));
+  const timeouts = [];
+  const realSetTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
+    timeouts.push(ms);
+    return realSetTimeout(callback, ms, ...args);
+  });
+
+  await probeHealth("https://api.test/health");
+  await probeWebsite("https://site.test");
+  assert.deepEqual(timeouts, [10_000, 8_000]);
 });
 
 test("health: 200 but status not ok → api down", async (t) => {

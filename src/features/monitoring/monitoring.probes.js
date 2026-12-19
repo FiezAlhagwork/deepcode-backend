@@ -1,6 +1,6 @@
 import net from "node:net";
 import { performance } from "node:perf_hooks";
-import { FETCH_TIMEOUT_MS } from "./monitoring.config.js";
+import { FETCH_TIMEOUT_MS, HEALTH_TIMEOUT_MS } from "./monitoring.config.js";
 import { timedFetch } from "./monitoring.fetch.js";
 
 // Identifies our checks in the monitored sites' access logs.
@@ -8,20 +8,40 @@ const PROBE_HEADERS = { "User-Agent": "DeepCode-Monitor/1.0", Accept: "*/*" };
 
 const elapsedMs = (start) => Math.round(performance.now() - start);
 
+// Longest failure text passed on to Telegram and the dashboard.
+const MAX_MESSAGE_LENGTH = 200;
+
+const isObject = (value) => typeof value === "object" && value !== null;
+
 /**
- * Reads a health-endpoint body. Accepts both shapes in use:
- *   Wafacard: { status: "ok", checks: { queue: "ok", ... } }
- *   Ego:      { data: { status: "ok", checks: { queue: "ok" } } }
+ * Reads a health-endpoint body. Accepts every shape in use:
+ *   Wafa:             { status, checks: { queue: "ok", disk: {...}, ... } }
+ *   Ego, DeepCode:    { data: { status, checks } }
+ *   Ego (failing):    { message, code, context: { checks } }
+ *   DeepCode (failing): { success: false, error: { message } }
  * `queue` / `disk` are `undefined` when the endpoint doesn't report them.
+ * `message` is the endpoint's own failure text, `failedChecks` the services
+ * it reports as anything but "ok" (e.g. ["queue fail"]).
  */
 export const parseHealthBody = (body) => {
-  const root = body?.data && typeof body.data === "object" ? body.data : body;
+  const root = isObject(body?.data) ? body.data : body;
+  const checks = [root?.checks, body?.checks, body?.context?.checks].find(isObject) ?? {};
+  const message = body?.message ?? body?.error?.message;
+
   return {
     status: root?.status ?? body?.status,
-    queue: root?.checks?.queue ?? body?.checks?.queue,
-    disk: root?.checks?.disk ?? body?.checks?.disk,
+    queue: checks.queue,
+    disk: checks.disk,
+    message: typeof message === "string" && message.trim() ? message.trim() : null,
+    failedChecks: Object.entries(checks)
+      .filter(([, result]) => typeof result === "string" && result !== "ok")
+      .map(([name, result]) => `${name} ${result}`),
   };
 };
+
+/** Why a health endpoint is failing: its own message, else the failed services, else `fallback`. */
+const describeFailure = ({ message, failedChecks }, fallback) =>
+  (message ?? (failedChecks.join(", ") || fallback)).slice(0, MAX_MESSAGE_LENGTH);
 
 const toNumber = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -53,40 +73,41 @@ export const probeWebsite = async (url) => {
 
 /**
  * Health-endpoint check → `{ api, worker, disk }`.
- * api: up = HTTP 200 + `status: "ok"`.
+ * api: up = HTTP 200 + `status: "ok"`; `msg` says what failed.
  * worker: from the same body's `checks.queue` ("ok" = up).
  * disk: from the same body's `checks.disk` (a reading, not up/down).
- * worker/disk are `{ error }` when they can't be known: `not_reported` (the
- * field isn't there yet) or `api_unreachable` (no usable response to read).
+ * A failing endpoint (503) still names its services, so worker/disk are read
+ * from it too. They are `{ error }` when they can't be known: `not_reported`
+ * (a healthy answer without the field) or `api_unreachable` (a failing one).
  */
 export const probeHealth = async (url) => {
   const start = performance.now();
   try {
-    const { status, body } = await timedFetch(url, { headers: { ...PROBE_HEADERS, Accept: "application/json" } }, async (response) => ({
-      status: response.status,
-      body: await response.json().catch(() => null),
-    }));
+    const { status, body } = await timedFetch(
+      url,
+      { headers: { ...PROBE_HEADERS, Accept: "application/json" } },
+      async (response) => ({ status: response.status, body: await response.json().catch(() => null) }),
+      HEALTH_TIMEOUT_MS,
+    );
     const ms = elapsedMs(start);
-
-    if (status !== 200 || !body) {
-      return {
-        api: { up: false, ms, msg: status !== 200 ? `HTTP ${status}` : "invalid_json" },
-        worker: { error: "api_unreachable" },
-        disk: { error: "api_unreachable" },
-      };
-    }
-
     const health = parseHealthBody(body);
-    const apiUp = health.status === "ok";
-    const worker =
-      health.queue === undefined
-        ? { error: "not_reported" }
-        : { up: health.queue === "ok", ms: null, msg: health.queue === "ok" ? "" : `queue: ${health.queue}` };
+    const answeredOk = status === 200 && isObject(body);
+    const apiUp = answeredOk && health.status === "ok";
+
+    let fallback = `status: ${health.status ?? "missing"}`;
+    if (status !== 200) fallback = `HTTP ${status}`;
+    else if (!isObject(body)) fallback = "invalid_json";
+
+    const unknown = { error: answeredOk ? "not_reported" : "api_unreachable" };
+    const workerUp = health.queue === "ok";
 
     return {
-      api: { up: apiUp, ms, msg: apiUp ? "" : `status: ${health.status ?? "missing"}` },
-      worker,
-      disk: readDisk(health.disk) ?? { error: "not_reported" },
+      api: { up: apiUp, ms, msg: apiUp ? "" : describeFailure(health, fallback) },
+      worker:
+        health.queue === undefined
+          ? unknown
+          : { up: workerUp, ms: null, msg: workerUp ? "" : `queue: ${health.queue}` },
+      disk: readDisk(health.disk) ?? unknown,
     };
   } catch (error) {
     return {

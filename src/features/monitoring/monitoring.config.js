@@ -8,7 +8,8 @@ import { env } from "../../config/env.js";
  * - `checks.web`: public site URL. Redirects are followed; up = final HTTP
  *   status < 400.
  * - `checks.api`: health-endpoint URL, or `null` for website-only projects.
- *   Up = HTTP 200 with `status: "ok"` (top-level or under `data`).
+ *   Up = HTTP 200 with `status: "ok"` (top-level or under `data`) within
+ *   HEALTH_TIMEOUT_MS.
  * - `checks.worker`: `true` to read the queue worker's state from that same
  *   health response (`checks.queue`), `false` to not monitor a worker.
  * - `checks.disk`: `true` to read the server's disk usage from that same
@@ -47,7 +48,7 @@ export const PROJECTS = [
   },
   {
     key: "wafacard",
-    name: "Wafacard",
+    name: "Wafa",
     svcId: env.monitoring.svc.wafacard,
     checks: {
       web: "https://wafacard.app/",
@@ -58,7 +59,7 @@ export const PROJECTS = [
   },
   {
     // No health endpoint yet: once https://api.durjewels.com/api/v1/health is
-    // live, set `api` to it and `worker`/`disk` to true.
+    // live, set `api` to it and `disk` to true. It has no queue worker.
     key: "durjewels",
     name: "Dur Jewels",
     svcId: env.monitoring.svc.durjewels,
@@ -95,6 +96,9 @@ export const PROJECTS = [
 export const CHECK_INTERVAL_MS = 60_000;
 // Per-request timeout for every probe/upstream call.
 export const FETCH_TIMEOUT_MS = 8_000;
+// Health endpoints get longer: agreed with the projects' backend developers
+// ("no answer within 10 seconds = down").
+export const HEALTH_TIMEOUT_MS = 10_000;
 // HardBrain results are cached this long (shared by the checker and the overview).
 export const SOURCE_TTL_MS = 30_000;
 // A part is only "down" (red, alert sent) after this many failed checks in a
@@ -111,8 +115,9 @@ export const UPTIME_CACHE_TTL_MS = 60_000;
 // Overview `health` turns yellow above this CPU/RAM %. Separate from
 // CPU_LIMIT/RAM_LIMIT, which trigger Telegram alerts.
 export const HEALTH_WARN_PERCENT = 80;
-// Overview `health` turns yellow / red above these disk-usage %. A full disk
-// stops the database and the logs, so it's the one gauge that can turn red.
-// The Telegram alert threshold is DISK_LIMIT (default 85).
-export const DISK_WARN_PERCENT = 85;
-export const DISK_CRITICAL_PERCENT = 95;
+// Disk usage % agreed with the projects' backend developers: from 80 the card
+// is yellow and a warning is sent, from 90 it's red and an urgent alert is
+// sent. A full disk stops the database and the logs, so it's the one gauge
+// that can turn a card red.
+export const DISK_WARN_PERCENT = 80;
+export const DISK_CRITICAL_PERCENT = 90;

@@ -23,9 +23,10 @@ test("green for a website-only project (api/worker null)", () => {
   assert.equal(computeHealth(healthy({ api: null, worker: null })), "green");
 });
 
-test("green with disk below 85% or no disk row", () => {
-  assert.equal(computeHealth(healthy({ disk: { usedPercent: 85, stale: false } })), "green");
+test("green with disk below 80%, no disk row, or a disk that isn't reported", () => {
+  assert.equal(computeHealth(healthy({ disk: { usedPercent: 79.9, stale: false } })), "green");
   assert.equal(computeHealth(healthy({ disk: null })), "green");
+  assert.equal(computeHealth(healthy({ disk: { error: "not_reported" } })), "green");
 });
 
 test("green when a monitor is pending (counts as up)", () => {
@@ -37,7 +38,7 @@ for (const [label, overrides] of [
   ["server ping down", { serverPing: down }],
   ["api down", { api: down }],
   ["web down", { web: down }],
-  ["disk above 95", { disk: { usedPercent: 95.1, stale: false } }],
+  ["disk at 90", { disk: { usedPercent: 90, stale: false } }],
   ["stale server data that says stopped", { server: server({ status: "stopped", stale: true }) }],
 ]) {
   test(`red when ${label}`, () => {
@@ -47,8 +48,9 @@ for (const [label, overrides] of [
 
 for (const [label, overrides] of [
   ["worker down", { worker: down }],
-  ["disk above 85", { disk: { usedPercent: 86, stale: false } }],
-  ["disk not reported", { disk: { error: "not_reported" } }],
+  ["disk at 80", { disk: { usedPercent: 80, stale: false } }],
+  ["disk reading stale", { disk: { usedPercent: 40, stale: true } }],
+  ["worker not reported", { worker: { error: "not_reported" } }],
   ["CPU above 80", { server: server({ cpu: 80.1 }) }],
   ["RAM above 80", { server: server({ ram: 85 }) }],
   ["server data stale", { server: server({ stale: true }) }],

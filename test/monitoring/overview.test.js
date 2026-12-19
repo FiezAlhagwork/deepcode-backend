@@ -54,7 +54,7 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal("checkedAt" in ego.web, false);
   assert.ok(!Number.isNaN(Date.parse(ego.updatedAt)));
 
-  for (const project of [aldek, karim, durjewels, jeeda]) {
+  for (const project of [aldek, karim, jeeda]) {
     assert.equal(project.api, null);
     assert.equal(project.worker, null);
     assert.equal(project.disk, null);
@@ -67,7 +67,11 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal(deepcode.api.up, true);
   assert.equal(deepcode.worker, null);
   assert.equal(deepcode.disk.usedPercent, 40);
+  // API + disk, but no queue worker.
   assert.equal(durjewels.serverPing.up, true);
+  assert.equal(durjewels.api.up, true);
+  assert.equal(durjewels.worker, null);
+  assert.equal(durjewels.disk.usedPercent, 40);
 });
 
 test("a disk reading above 90% turns the card red", async (t) => {

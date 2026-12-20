@@ -373,7 +373,7 @@ Returns the Clerk `userId` merged with the local profile (`user.service.js#getMy
 | `name` | Text | JSON string, e.g. `{"ar":"...","en":"..."}` |
 | `slug` | Text | manual, unique, lowercase kebab-case |
 | `description` | Text | JSON string `{ar, en}` |
-| `links` | Text | JSON string array, e.g. `[{"type":"github","url":"..."}]` (optional) |
+| `links` | Text | JSON string array, e.g. `[{"type":"github","url":"..."}]` (optional); each `url` must be `http` or `https` |
 | `category` | Text | Category `_id` |
 | `status` | Text | `draft` \| `published` (optional, defaults `draft`) |
 | `order` | Text | number (optional, defaults `0`) |

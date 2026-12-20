@@ -15,7 +15,11 @@ const slugSchema = z
   .max(100, "Slug must be 100 characters or fewer.")
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug must be lowercase kebab-case.");
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid id.");
-const urlSchema = z.string().url().max(2000, "URL must be 2000 characters or fewer.");
+// http/https only: the frontend puts these in <a href>, and a plain URL check
+// also accepts `javascript:` and `data:`.
+const urlSchema = z
+  .url({ protocol: /^https?$/, error: "Must be a valid http or https URL." })
+  .max(2000, "URL must be 2000 characters or fewer.");
 
 // `publicId` is optional/unused by the client — it's injected server-side by
 // project.multipart.js from Cloudinary's upload result. It must still be

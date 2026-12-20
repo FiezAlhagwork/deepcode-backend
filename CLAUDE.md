@@ -111,6 +111,7 @@ backend/
     setup-env.js
     monitoring/                 # fetch is always mocked — tests never call real upstream APIs
     contact/                    # submission rules + deletion
+    projects/                   # link URL rules
     config/                     # req.ip behind nginx + Cloudflare
     health/                     # /api/health shape (incl. checks.disk) stays readable by the monitoring checker
   .env
@@ -246,7 +247,7 @@ Wraps an external hosting/reseller API (`hardbrain-client.js`) — related to th
 - `slug` is entered manually by the admin (not auto-derived from `name`), validated as lowercase kebab-case and unique
 
 ### ✅ `projects` — bilingual projects shown on the public website
-- Schema: `name`/`description` (`{ar, en}`), `slug` (manual, unique), `coverImage` (URL), `gallery` (`[{image, publicId, order}]`, own `_id` per item), `links` (`[{type, url}]`, `type` free-form), `category` (ref, required), `status` (`draft`/`published`, default `draft`), `order` (manual, default `0`)
+- Schema: `name`/`description` (`{ar, en}`), `slug` (manual, unique), `coverImage` (URL), `gallery` (`[{image, publicId, order}]`, own `_id` per item), `links` (`[{type, url}]`, `type` free-form, `url` `http`/`https` only), `category` (ref, required), `status` (`draft`/`published`, default `draft`), `order` (manual, default `0`)
 - `GET /api/projects` (list, paginated `?page=&limit=`, optional `?q=`/`?status=`/`?category=`) and `GET /api/projects/:id` (detail, not paginated) — public, but **draft-visibility is session-aware**: a caller with a valid `admin`/`super_admin` Clerk session sees `draft` projects too (and may narrow further with `?status=`); everyone else only sees `published` ones regardless of any `?status=` they pass, and a draft's detail page 404s exactly like a nonexistent id/slug (no existence leak). Implemented directly in `project.controller.js` via `getAuth()` + `getRoleByClerkId()` — no dedicated middleware.
 - `GET /api/projects/:id` accepts **either** a Mongo `_id` **or** a manually entered `slug`, at the same route: the controller tests the param against `/^[0-9a-fA-F]{24}$/` — a match looks it up by `_id` (`project.service.js#getProjectById`), anything else looks it up by `slug` (`getProjectBySlug`). Both delegate to the same internal `findVisibleProject` helper so the draft-visibility/404 rule above stays identical either way. Chosen so the frontend never needs two separate routes for "I already have the id" (e.g. an admin edit link) vs. "I only have the slug" (the public project page URL).
 - `POST /api/projects` / `PATCH /api/projects/:id` — protected (`admin`, `super_admin`); `multipart/form-data`, **not** plain JSON: `coverImage` and `gallery` are real image files (uploaded to Cloudinary inline by `project.multipart.js` before validation runs), while `name`/`description`/`links` are sent as JSON-string text fields (multipart can't carry nested objects/arrays) and `slug`/`category`/`status`/`order` are plain text fields. Also validates that the referenced `category` actually exists (`404 CATEGORY_NOT_FOUND` otherwise).
@@ -368,3 +369,6 @@ One card per project (`ego`, `aldek`, `karim`, `wafacard`, `durjewels`, `jeeda`,
   - **`trust proxy` is an address list (`config/trustedProxies.js`), not the hop count `1` it was before.** Production has two proxies (Cloudflare, then nginx), so `1` made `req.ip` a Cloudflare address: one visitor was spread over several rate-limit counters while unrelated visitors shared them. A hop count of `2` was rejected: a request sent straight to the server, around Cloudflare, could then forge its own IP. Needs nginx to append to the header (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`).
   - **HTML is rejected in `name` only, not sanitized or rejected in `message`** (owner's choice) — output escaping is the actual XSS defense, and a customer may legitimately paste code.
   - **Added `DELETE /api/contact/:id`**, so probe/spam messages can be removed from the dashboard.
+- Dependency and link hardening (2026-12-20):
+  - **Project URLs must be `http`/`https`** (`project.validation.js#urlSchema`) — Zod's plain URL check accepts `javascript:alert(1)`, which the public page would render as a clickable `<a href>`. Use the same `protocol` rule for any future URL that ends up in a link.
+  - **`npm audit fix` without `--force`** cleared every advisory in production dependencies (body-parser, mongoose, mongodb, multer, proxy-addr, zod...). What's left is `minimatch` inside `nodemon`: dev-only, never run on the server, and its fix needs `--force` (a nodemon downgrade). Check production with `npm audit --omit=dev`.

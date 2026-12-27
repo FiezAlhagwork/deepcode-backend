@@ -10,6 +10,7 @@ import { probeHealth, probeTcp, probeWebsite } from "./monitoring.probes.js";
 import { getServer } from "./monitoring.hardbrain.js";
 import { recordChecks } from "./monitoring.history.js";
 import { createStateTracker } from "./monitoring.state.js";
+import { downStore as mongoDownStore } from "./monitoring.downstate.js";
 import { formatConditionAlert, formatPartAlert, sendTelegram } from "./monitoring.alerts.js";
 
 /**
@@ -18,6 +19,10 @@ import { formatConditionAlert, formatPartAlert, sendTelegram } from "./monitorin
  * server port, fetches HardBrain CPU/RAM/state, updates the in-memory state the
  * overview reads, saves the probe results (24h uptime), and sends a Telegram
  * alert for every down/recovered transition.
+ *
+ * With a `downStore`, what is down is saved after every check and read back
+ * on the first one, so a restart neither drops a recovery alert nor repeats
+ * the alert for an outage that is still going on.
  *
  * Dependencies are injectable for tests; the app uses the `checker`
  * singleton below.
@@ -28,6 +33,7 @@ export const createChecker = ({
   fetchServer = getServer,
   saveResults = recordChecks,
   notify = sendTelegram,
+  downStore = null,
   now = Date.now,
 } = {}) => {
   // Probe parts ("ego:api") and server conditions ("ego:cpu_high") share the
@@ -38,6 +44,50 @@ export const createChecker = ({
   const readings = new Map();
   let running = false;
   let timer = null;
+  // Down-state persistence: nothing is saved until the saved state has been
+  // read back, so a failed read can't overwrite it.
+  let restored = !downStore;
+  let savedSignature = null;
+
+  const trackers = { part: parts, condition: conditions };
+  const projectKeys = new Set(projects.map((project) => project.key));
+
+  const restoreDown = async () => {
+    if (restored) return;
+    try {
+      const entries = await downStore.load();
+      for (const [scope, tracker] of Object.entries(trackers)) {
+        tracker.restore(
+          entries
+            .filter(({ id }) => id.startsWith(`${scope}:`))
+            .map(({ id, downSince }) => ({ key: id.slice(scope.length + 1), downSince }))
+            // A project removed from the config is never checked again.
+            .filter(({ key }) => projectKeys.has(key.split(":")[0])),
+        );
+      }
+      restored = true;
+    } catch (error) {
+      console.error("Monitoring: reading the saved down state failed:", error.message);
+    }
+  };
+
+  const saveDown = async () => {
+    if (!downStore || !restored) return;
+    const entries = Object.entries(trackers).flatMap(([scope, tracker]) =>
+      tracker.downEntries().map(({ key, downSince }) => ({ id: `${scope}:${key}`, downSince })),
+    );
+    const signature = entries
+      .map(({ id }) => id)
+      .sort()
+      .join("|");
+    if (signature === savedSignature) return;
+    try {
+      await downStore.save(entries);
+      savedSignature = signature;
+    } catch (error) {
+      console.error("Monitoring: saving the down state failed:", error.message);
+    }
+  };
 
   const checkProject = async (project, alerts, history) => {
     const { web, api, worker, disk, ping } = project.checks;
@@ -119,6 +169,7 @@ export const createChecker = ({
     running = true;
 
     try {
+      await restoreDown();
       const alerts = [];
       const history = [];
 
@@ -135,6 +186,7 @@ export const createChecker = ({
       } catch (error) {
         console.error("Monitoring: saving check results failed:", error.message);
       }
+      await saveDown();
 
       for (const text of alerts) await notify(text);
     } finally {
@@ -171,7 +223,7 @@ export const createChecker = ({
   return { runOnce, start, stop, view };
 };
 
-export const checker = createChecker();
+export const checker = createChecker({ downStore: mongoDownStore });
 
 /**
  * Starts the background checker, unless disabled (MONITORING_ENABLED=false)

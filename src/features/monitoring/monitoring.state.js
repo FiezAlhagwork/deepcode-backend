@@ -9,14 +9,26 @@ import { FAILS_BEFORE_DOWN, STALE_AFTER_MS } from "./monitoring.config.js";
  * — `{ type: "down" }` or `{ type: "recovered", downSince }` — or `null`, so
  * the caller can alert exactly once per outage and once per recovery.
  *
- * Not persisted: after a restart, an ongoing outage is detected (and alerted)
- * again after `failsBeforeDown` checks.
+ * The tracker itself lives in memory. To survive a restart, the caller saves
+ * `downEntries()` and hands them back to `restore()` at startup: a key that
+ * was down then sends its recovery (with the real outage length) instead of
+ * nothing, and an outage still going on isn't alerted a second time.
  */
 export const createStateTracker = ({ failsBeforeDown = FAILS_BEFORE_DOWN, staleAfterMs = STALE_AFTER_MS } = {}) => {
   const states = new Map();
+  // Keys that were down before a restart and haven't been checked since:
+  // key → when the outage started (ms, or null if unknown).
+  const restored = new Map();
 
   const record = (key, { up, ms = null, msg = "" }, at = Date.now()) => {
-    const previous = states.get(key) ?? { fails: 0, down: false, firstFailAt: null };
+    const current = states.get(key);
+    const previous =
+      current && !current.error
+        ? current
+        : restored.has(key)
+          ? { fails: failsBeforeDown, down: true, firstFailAt: restored.get(key) }
+          : { fails: 0, down: false, firstFailAt: null };
+    restored.delete(key);
 
     if (up) {
       states.set(key, { fails: 0, down: false, firstFailAt: null, ms, msg, checkedAt: at });
@@ -54,9 +66,27 @@ export const createStateTracker = ({ failsBeforeDown = FAILS_BEFORE_DOWN, staleA
     };
   };
 
-  const isDown = (key) => Boolean(states.get(key)?.down);
+  const isDown = (key) => Boolean(states.get(key)?.down) || restored.has(key);
 
-  const clear = () => states.clear();
+  /** Every key that is down now: `[{ key, downSince }]`. */
+  const downEntries = () => [
+    ...[...states]
+      .filter(([, state]) => state.down)
+      .map(([key, state]) => ({ key, downSince: state.firstFailAt })),
+    ...[...restored].map(([key, downSince]) => ({ key, downSince })),
+  ];
 
-  return { record, recordError, view, isDown, clear };
+  /** Marks keys as down from before a restart (see `downEntries()`). */
+  const restore = (entries) => {
+    for (const { key, downSince = null } of entries) {
+      if (!states.has(key)) restored.set(key, downSince);
+    }
+  };
+
+  const clear = () => {
+    states.clear();
+    restored.clear();
+  };
+
+  return { record, recordError, view, isDown, downEntries, restore, clear };
 };

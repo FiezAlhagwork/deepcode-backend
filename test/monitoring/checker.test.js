@@ -285,3 +285,97 @@ test("disk: a reading older than 3 intervals is stale; projects without disk hav
   assert.equal(view.stale, true);
   assert.ok(view.lastCheckedAt);
 });
+
+/** An in-memory stand-in for the MongoDB down-state store. */
+const memoryStore = (entries = []) => {
+  const store = {
+    entries,
+    saves: 0,
+    load: async () => store.entries,
+    save: async (next) => {
+      store.saves += 1;
+      store.entries = next;
+    },
+  };
+  return store;
+};
+
+const restartable = (store, fake) => {
+  const checker = createChecker({
+    projects: [ALDEK],
+    probes: { probeWebsite: async () => fake.web, probeHealth: async () => null, probeTcp: async () => up },
+    fetchServer: async () => fake.server,
+    saveResults: async () => {},
+    notify: async (text) => fake.alerts.push(text),
+    downStore: store,
+    now: () => fake.clock,
+  });
+  const runOnce = async () => {
+    fake.clock += 60_000;
+    await checker.runOnce();
+  };
+  return { runOnce, view: checker.view };
+};
+
+test("an outage survives a restart: no second DOWN, and the recovery is still sent", async () => {
+  const store = memoryStore();
+  const fake = { web: { up: false, ms: null, msg: "timeout" }, server: runningServer, alerts: [], clock: 0 };
+
+  const before = restartable(store, fake);
+  await before.runOnce();
+  await before.runOnce();
+  assert.equal(fake.alerts.length, 1);
+  assert.deepEqual(store.entries, [{ id: "part:aldek:web", downSince: 60_000 }]);
+
+  // Restart: a new checker with the same store, the site still down.
+  const after = restartable(store, fake);
+  await after.runOnce();
+  await after.runOnce();
+  assert.equal(fake.alerts.length, 1, "no repeated DOWN alert");
+  assert.equal(after.view("aldek", "web").up, false);
+
+  fake.web = up;
+  await after.runOnce();
+  assert.equal(fake.alerts.length, 2);
+  assert.match(fake.alerts[1], /Aldek — Website is back UP \(down for 4 min\)/);
+  assert.deepEqual(store.entries, []);
+});
+
+test("conditions are restored too, and the store is only written when the set changes", async () => {
+  const store = memoryStore([{ id: "condition:aldek:cpu_high", downSince: 0 }]);
+  const fake = { web: up, server: runningServer, alerts: [], clock: 0 };
+  const checker = restartable(store, fake);
+
+  await checker.runOnce();
+  assert.deepEqual(fake.alerts, ["✅ Aldek — resolved: CPU is high\nstatus: running · CPU 10% · RAM 40%"]);
+  await checker.runOnce();
+  await checker.runOnce();
+  assert.equal(store.saves, 1);
+});
+
+test("saved entries for projects no longer configured are dropped", async () => {
+  const store = memoryStore([{ id: "part:gone:web", downSince: 0 }]);
+  const fake = { web: up, server: runningServer, alerts: [], clock: 0 };
+  await restartable(store, fake).runOnce();
+  assert.deepEqual(store.entries, []);
+  assert.deepEqual(fake.alerts, []);
+});
+
+test("a failed read of the saved state never overwrites it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const store = memoryStore([{ id: "part:aldek:web", downSince: 0 }]);
+  const realLoad = store.load;
+  store.load = async () => {
+    throw new Error("db down");
+  };
+  const fake = { web: up, server: runningServer, alerts: [], clock: 0 };
+  const checker = restartable(store, fake);
+
+  await checker.runOnce();
+  assert.equal(store.saves, 0);
+
+  store.load = realLoad;
+  await checker.runOnce();
+  assert.equal(store.saves, 1);
+  assert.deepEqual(store.entries, []);
+});

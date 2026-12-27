@@ -50,3 +50,34 @@ test("a result older than staleAfterMs is stale", () => {
   assert.equal(stale.stale, true);
   assert.equal(stale.lastCheckedAt, new Date(0).toISOString());
 });
+
+test("a restored key recovers with its original start time, and isn't alerted down again", () => {
+  const tracker = createStateTracker({ failsBeforeDown: 2 });
+  tracker.restore([{ key: "k", downSince: 500 }]);
+  assert.equal(tracker.isDown("k"), true);
+  assert.deepEqual(tracker.downEntries(), [{ key: "k", downSince: 500 }]);
+
+  assert.equal(tracker.record("k", fail, 1000), null);
+  assert.equal(tracker.view("k", 1000).up, false);
+  assert.deepEqual(tracker.record("k", ok, 2000), { type: "recovered", downSince: 500 });
+  assert.deepEqual(tracker.downEntries(), []);
+});
+
+test("downEntries lists what is down now; an error result keeps a restored key down", () => {
+  const tracker = createStateTracker({ failsBeforeDown: 2 });
+  tracker.record("a", fail, 1);
+  tracker.record("a", fail, 2);
+  tracker.record("b", fail, 3);
+  assert.deepEqual(tracker.downEntries(), [{ key: "a", downSince: 1 }]);
+
+  tracker.restore([{ key: "w", downSince: 7 }]);
+  tracker.recordError("w", "not_reported", 8);
+  assert.deepEqual(tracker.record("w", ok, 9), { type: "recovered", downSince: 7 });
+});
+
+test("a failure after an error result starts counting again", () => {
+  const tracker = createStateTracker({ failsBeforeDown: 2 });
+  tracker.recordError("k", "not_reported", 1);
+  assert.equal(tracker.record("k", fail, 2), null);
+  assert.deepEqual(tracker.record("k", fail, 3), { type: "down" });
+});

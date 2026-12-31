@@ -94,6 +94,15 @@ export const PROJECTS = [
       ping: null,
     },
   },
+  {
+    // The company mail server (MX for deepcodesolution.com). No API: the card
+    // shows HardBrain CPU/RAM, the webmail page and the server ping (its
+    // domain points straight at the server, not through Cloudflare).
+    key: "deepcodemail",
+    name: "DeepCode Mail",
+    svcId: env.monitoring.svc.deepcodemail,
+    checks: { web: "https://mail.deepcodesolution.com/webmail/", api: null, worker: false },
+  },
 ];
 
 // How often the background checker runs every check.

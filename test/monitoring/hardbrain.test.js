@@ -1,96 +1,131 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import {
-  mapServerStatus,
-  getServer,
-  clearHardbrainCache,
-} from "../../src/features/monitoring/monitoring.hardbrain.js";
+import { mapServer, getServer, clearHardbrainCache } from "../../src/features/monitoring/monitoring.hardbrain.js";
 import { hbBody, jsonResponse, mockFetch, hardbrain } from "./helpers.js";
 
 beforeEach(() => clearHardbrainCache());
 
-test("maps the documented sample response (CPU/RAM math)", () => {
-  const mapped = mapServerStatus({
-    status: "running",
-    online: true,
-    cpu_usage: 0.00537658360084691,
-    memory_usage: 1228414976,
-    memory_total: 12884901888,
-    disk_usage: 0,
-    disk_total: 107374182400,
-    network_in: 0,
-    network_out: 0,
-    uptime: 5208,
-  });
+test("maps the real sample response (CPU %, RAM in MB)", () => {
+  const mapped = mapServer(
+    { available: true, power_state: "running", busy: false, operation: null, uptime_seconds: 358352 },
+    { cpu_percent: 5.4, memory_used_mb: 4095, memory_total_mb: 6144, disk_used_gb: 8.9, uptime_seconds: 358354 },
+  );
 
-  assert.deepEqual(mapped, {
-    status: "running",
-    online: true,
-    cpu: 0.5,
-    ram: 9.5,
-    ramUsedGb: 1.1,
-    ramTotalGb: 12,
-  });
+  assert.deepEqual(mapped, { status: "running", online: true, cpu: 5.4, ram: 66.7, ramUsedGb: 4, ramTotalGb: 6 });
 });
 
 test("rounds CPU and RAM to one decimal", () => {
-  const mapped = mapServerStatus(hbBody({ cpu: 0.12345, usedGb: 4.94, totalGb: 12 }).data);
+  const { server, metrics } = hbBody({ cpu: 12.345, usedGb: 4.94, totalGb: 12 });
+  const mapped = mapServer(server.data.live, metrics.data.current);
   assert.equal(mapped.cpu, 12.3);
   assert.equal(mapped.ram, 41.2);
   assert.equal(mapped.ramUsedGb, 4.9);
 });
 
-test("memory_total = 0 gives ram: null instead of dividing by zero", () => {
-  const mapped = mapServerStatus({ status: "running", online: 1, cpu_usage: 0.5, memory_usage: 0, memory_total: 0 });
+test("memory_total_mb = 0 gives ram: null instead of dividing by zero", () => {
+  const mapped = mapServer({ power_state: "running" }, { cpu_percent: 50, memory_used_mb: 0, memory_total_mb: 0 });
   assert.equal(mapped.ram, null);
   assert.equal(mapped.ramTotalGb, 0);
-  assert.equal(mapped.online, true);
 });
 
-test("never exposes uptime, disk_* or network_*", () => {
-  const mapped = mapServerStatus(hbBody().data);
-  for (const key of ["uptime", "disk_usage", "disk_total", "network_in", "network_out"]) {
-    assert.equal(key in mapped, false, `${key} must not be returned`);
+test("never exposes uptime, disk or network", () => {
+  const { server, metrics } = hbBody();
+  const mapped = mapServer(server.data.live, metrics.data.current);
+  assert.deepEqual(Object.keys(mapped).sort(), ["cpu", "online", "ram", "ramTotalGb", "ramUsedGb", "status"]);
+});
+
+test("getServer sends the key as a Bearer token and reads both calls", async (t) => {
+  const fetchMock = mockFetch(t, hardbrain());
+
+  const server = await getServer("9");
+
+  assert.equal(server.status, "running");
+  assert.equal(server.cpu, 10);
+  assert.equal(server.stale, false);
+  const urls = fetchMock.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(urls, ["https://hardbrain.test/api/v1/servers/9", "https://hardbrain.test/api/v1/servers/9/metrics"]);
+  for (const call of fetchMock.mock.calls) {
+    assert.equal(call.arguments[1].headers.Authorization, "Bearer test-hb-key");
   }
 });
 
-test("getServer sends the read-only key headers and returns fresh data", async (t) => {
-  const fetchMock = mockFetch(t, hardbrain());
+test("a stopped server is reported without asking for metrics", async (t) => {
+  const fetchMock = mockFetch(t, hardbrain({ hbDefault: hbBody({ status: "stopped" }) }));
 
-  const server = await getServer("svc-ego");
+  const server = await getServer("9");
 
-  assert.equal(server.status, "running");
-  assert.equal(server.stale, false);
-  const [url, init] = fetchMock.mock.calls[0].arguments;
-  assert.equal(url, "https://hardbrain.test/reseller/v1/servers/svc-ego/status");
-  assert.equal(init.headers["X-API-Key"], "test-hb-key");
-  assert.equal(init.headers["X-API-Secret"], "test-hb-secret");
+  assert.equal(server.status, "stopped");
+  assert.equal(server.online, false);
+  assert.equal(server.cpu, null);
+  assert.equal(server.ram, null);
+  assert.equal(fetchMock.mock.callCount(), 1);
 });
 
-test("a 401 becomes { error: 'unauthorized' } and the log has no credentials", async (t) => {
-  mockFetch(t, hardbrain({ hb: { "svc-ego": { httpStatus: 401 } } }));
+test("power_state is normalised so a running server is exactly 'running'", async (t) => {
+  mockFetch(t, hardbrain({ hbDefault: hbBody({ status: "Running" }) }));
+  const server = await getServer("9");
+  assert.equal(server.status, "running");
+  assert.equal(server.online, true);
+});
+
+test("metrics failing on a running server fails the whole check (no fake 'CPU fine')", async (t) => {
+  t.mock.method(console, "error", () => {});
+  mockFetch(t, hardbrain({ hbDefault: { ...hbBody(), metricsStatus: 502 } }));
+  assert.deepEqual(await getServer("9"), { error: "upstream_unavailable" });
+});
+
+test("live state not available, or no usable power_state, is an error", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const noState = hbBody();
+  delete noState.server.data.live.power_state;
+  mockFetch(
+    t,
+    hardbrain({ hb: { 1: hbBody({ available: false }), 2: { server: { data: { id: 2 } }, metrics: null }, 3: noState } }),
+  );
+  assert.deepEqual(await getServer("1"), { error: "upstream_unavailable" });
+  assert.deepEqual(await getServer("2"), { error: "bad_response" });
+  assert.deepEqual(await getServer("3"), { error: "bad_response" });
+});
+
+test("a running server with a missing CPU or RAM number is an error, not 'fine'", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const withMetrics = (current) => {
+    const body = hbBody();
+    body.metrics.data.current = { ...body.metrics.data.current, ...current };
+    return body;
+  };
+  mockFetch(
+    t,
+    hardbrain({
+      hb: {
+        1: withMetrics({ cpu_percent: null }),
+        2: withMetrics({ memory_used_mb: undefined }),
+        3: withMetrics({ memory_total_mb: 0 }),
+      },
+    }),
+  );
+  for (const id of ["1", "2", "3"]) {
+    assert.deepEqual(await getServer(id), { error: "bad_response" }, `server ${id}`);
+  }
+});
+
+test("a 401 becomes { error: 'unauthorized' } and the log has no key", async (t) => {
+  mockFetch(t, hardbrain({ hb: { 9: { httpStatus: 401 } } }));
   const logs = [];
   t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
 
-  const server = await getServer("svc-ego");
-
-  assert.deepEqual(server, { error: "unauthorized" });
+  assert.deepEqual(await getServer("9"), { error: "unauthorized" });
   assert.ok(logs.some((line) => line.includes("401")));
-  for (const line of logs) {
-    assert.ok(!line.includes("test-hb-key") && !line.includes("test-hb-secret"));
-  }
+  assert.ok(logs.every((line) => !line.includes("test-hb-key")));
 });
 
 test("maps 403 / 404 / 502 to their reasons", async (t) => {
   t.mock.method(console, "error", () => {});
-  const cases = { "svc-a": [403, "forbidden"], "svc-b": [404, "not_found"], "svc-c": [502, "upstream_unavailable"] };
-  mockFetch(t, (url) => {
-    const svc = url.split("/servers/")[1].split("/")[0];
-    return jsonResponse({ success: false }, cases[svc][0]);
-  });
+  const cases = { 1: [403, "forbidden"], 2: [404, "not_found"], 3: [502, "upstream_unavailable"] };
+  mockFetch(t, (url) => jsonResponse({ error: {} }, cases[url.split("/servers/")[1].split("/")[0]][0]));
 
-  for (const [svc, [, reason]] of Object.entries(cases)) {
-    assert.deepEqual(await getServer(svc), { error: reason });
+  for (const [id, [, reason]] of Object.entries(cases)) {
+    assert.deepEqual(await getServer(id), { error: reason });
   }
 });
 
@@ -99,22 +134,22 @@ test("a failed refresh serves the last good data as stale, with the reason in la
   let clock = 1_000_000;
   t.mock.method(Date, "now", () => clock);
   let httpStatus = null;
-  mockFetch(t, (url) => (httpStatus ? jsonResponse({ success: false }, httpStatus) : hardbrain()(url)));
+  mockFetch(t, (url) => (httpStatus ? jsonResponse({ error: {} }, httpStatus) : hardbrain()(url)));
 
-  const fresh = await getServer("svc-ego");
+  const fresh = await getServer("9");
   assert.equal(fresh.stale, false);
   assert.equal("lastError" in fresh, false);
 
   httpStatus = 403;
   clock += 60_000; // past the 30s cache TTL
-  const stale = await getServer("svc-ego");
+  const stale = await getServer("9");
   assert.equal(stale.stale, true);
   assert.equal(stale.status, "running");
   assert.equal(stale.lastError, "forbidden");
   assert.equal(stale.lastSuccessAt, new Date(1_000_000).toISOString());
 });
 
-test("missing svcId returns not_configured without calling HardBrain", async (t) => {
+test("missing server id returns not_configured without calling HardBrain", async (t) => {
   const fetchMock = mockFetch(t, hardbrain());
   assert.deepEqual(await getServer(undefined), { error: "not_configured" });
   assert.equal(fetchMock.mock.callCount(), 0);

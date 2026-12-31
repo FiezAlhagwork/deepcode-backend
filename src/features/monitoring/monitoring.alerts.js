@@ -55,9 +55,9 @@ const CONDITION_LABELS = {
 
 // What to check for the HardBrain failures that point at our own setup.
 const HARDBRAIN_REASON_HINTS = {
-  forbidden: "check the HardBrain IP whitelist",
-  unauthorized: "check HB_KEY / HB_SECRET",
-  not_found: "check the HB_SVC_* id and that the HardBrain key can access this server",
+  forbidden: "check the HardBrain key's IP allowlist and its servers:read scope",
+  unauthorized: "check HB_KEY",
+  not_found: "check the HB_SVC_* id (the server's number from GET /servers)",
 };
 
 const formatDuration = (ms) => {

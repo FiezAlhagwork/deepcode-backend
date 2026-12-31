@@ -2,42 +2,50 @@ import { env } from "../../config/env.js";
 import { timedFetch, UpstreamError } from "./monitoring.fetch.js";
 
 /**
+ * Calls one Telegram Bot API method and resolves to its `result`. Throws
+ * `UpstreamError` (`telegram_rejected` with Telegram's `description` and,
+ * on 429, `retryAfter` seconds; or `timeout` / `network_error`). The bot
+ * token is part of the request URL, so the URL is never logged or attached.
+ */
+export const callTelegram = (method, payload, timeoutMs) =>
+  timedFetch(
+    `https://api.telegram.org/bot${env.monitoring.telegramBotToken}/${method}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    async (response) => {
+      const body = await response.json().catch(() => null);
+      if (response.ok) return body?.result ?? null;
+      const error = new UpstreamError("telegram_rejected", response.status);
+      error.description = typeof body?.description === "string" ? body.description : null;
+      error.retryAfter = Number(body?.parameters?.retry_after) || null;
+      throw error;
+    },
+    timeoutMs,
+  );
+
+/** How a failed Telegram call is logged: reason, status and Telegram's description — never the URL. */
+export const describeTelegramError = (error) =>
+  `${error.reason ?? "unknown"}` +
+  (error.status ? ` (HTTP ${error.status})` : "") +
+  (error.description ? ` — ${error.description}` : "");
+
+/**
  * Sends one Telegram message to TELEGRAM_CHAT_ID. Never throws — a failed
  * alert must not break the checker. Skips silently when Telegram isn't
- * configured. The bot token is part of the request URL, so errors are logged
- * by reason/status and Telegram's own `description` (e.g. "Bad Request: chat
- * not found" — it never contains the token), never with the URL.
+ * configured.
  */
 export const sendTelegram = async (text) => {
   const { telegramBotToken, telegramChatId } = env.monitoring;
   if (!telegramBotToken || !telegramChatId) return false;
 
   try {
-    await timedFetch(
-      `https://api.telegram.org/bot${telegramBotToken}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: telegramChatId, text, disable_web_page_preview: true }),
-      },
-      async (response) => {
-        if (response.ok) {
-          await response.body?.cancel();
-          return;
-        }
-        const body = await response.json().catch(() => null);
-        const error = new UpstreamError("telegram_rejected", response.status);
-        error.description = typeof body?.description === "string" ? body.description : null;
-        throw error;
-      },
-    );
+    await callTelegram("sendMessage", { chat_id: telegramChatId, text, disable_web_page_preview: true });
     return true;
   } catch (error) {
-    console.error(
-      `Telegram alert failed: ${error.reason ?? "unknown"}` +
-        (error.status ? ` (HTTP ${error.status})` : "") +
-        (error.description ? ` — ${error.description}` : ""),
-    );
+    console.error(`Telegram alert failed: ${describeTelegramError(error)}`);
     return false;
   }
 };

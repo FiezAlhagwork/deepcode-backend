@@ -17,37 +17,49 @@ const diskUsed = (disk) => (disk && !disk.error ? disk.usedPercent : null);
 // their developers that this is "no data", not a problem.
 const diskNeedsAttention = (disk) => needsAttention(disk) && disk.error !== "not_reported";
 
+const PART_LABELS = { server: "Server", serverPing: "Server ping", api: "API", worker: "Worker", web: "Website", disk: "Disk" };
+
+const errorText = (error) => (error === "no_data" ? "not checked yet" : error.replaceAll("_", " "));
+
+const withMsg = (text, part) => (part.msg ? `${text} (${part.msg})` : text);
+
 /**
+ * Why a project isn't green, as short readable reasons, split by colour:
  * red    — server not running, server ping / api / web down, or disk at 90%+
  * yellow — worker down, CPU or RAM above 80%, disk at 80%+, or any part
  *          stale/error (except a disk that just isn't reported)
- * green  — otherwise
- * Red checks only use parts that actually have data.
+ * Red checks only use parts that actually have data. `computeHealth` reads
+ * its colour from here, so the colour and the reasons can't disagree.
  */
-export const computeHealth = ({ server, serverPing, api, worker, disk, web }) => {
+export const healthReasons = ({ server, serverPing, api, worker, disk, web }) => {
+  const red = [];
+  const yellow = [];
   const serverHasData = Boolean(server) && !server.error;
+  const used = diskUsed(disk);
 
-  if (
-    (serverHasData && server.status !== "running") ||
-    isDown(serverPing) ||
-    isDown(api) ||
-    isDown(web) ||
-    diskUsed(disk) >= DISK_CRITICAL_PERCENT
-  ) {
-    return "red";
+  if (serverHasData && server.status !== "running") red.push(`Server ${server.status ?? "state unknown"}`);
+  for (const [name, part] of Object.entries({ serverPing, api, web })) {
+    if (isDown(part)) red.push(withMsg(`${PART_LABELS[name]} down`, part));
+  }
+  if (used >= DISK_CRITICAL_PERCENT) red.push(`Disk ${used}%`);
+
+  if (isDown(worker)) yellow.push(withMsg("Worker down", worker));
+  if (serverHasData && server.cpu > HEALTH_WARN_PERCENT) yellow.push(`CPU ${server.cpu}%`);
+  if (serverHasData && server.ram > HEALTH_WARN_PERCENT) yellow.push(`RAM ${server.ram}%`);
+  if (used >= DISK_WARN_PERCENT && used < DISK_CRITICAL_PERCENT) yellow.push(`Disk ${used}%`);
+  const attention = { server, serverPing, api, worker, web, ...(diskNeedsAttention(disk) && { disk }) };
+  for (const [name, part] of Object.entries(attention)) {
+    if (!needsAttention(part)) continue;
+    yellow.push(`${PART_LABELS[name]}: ${part.error ? errorText(part.error) : "stale data"}`);
   }
 
-  if (
-    isDown(worker) ||
-    (serverHasData && (server.cpu > HEALTH_WARN_PERCENT || server.ram > HEALTH_WARN_PERCENT)) ||
-    diskUsed(disk) >= DISK_WARN_PERCENT ||
-    diskNeedsAttention(disk) ||
-    [server, serverPing, api, worker, web].some(needsAttention)
-  ) {
-    return "yellow";
-  }
+  return { red, yellow };
+};
 
-  return "green";
+export const computeHealth = (parts) => {
+  const { red, yellow } = healthReasons(parts);
+  if (red.length) return "red";
+  return yellow.length ? "yellow" : "green";
 };
 
 const oldestIso = (...timestamps) => {

@@ -226,22 +226,28 @@ export const createChecker = ({
 export const checker = createChecker({ downStore: mongoDownStore });
 
 /**
- * Starts the background checker, unless disabled (MONITORING_ENABLED=false)
- * or this is not the first instance of a pm2 cluster — every instance would
- * otherwise probe the sites and send every Telegram alert once per instance.
+ * Whether this process runs the monitoring background jobs (checker,
+ * Telegram commands): not when disabled (MONITORING_ENABLED=false), and only
+ * on the first instance of a pm2 cluster — every instance would otherwise
+ * probe the sites and send every Telegram alert once per instance. Logs why
+ * when it doesn't.
  */
-export const startMonitoring = () => {
+export const monitoringRunsHere = (what) => {
   if (!env.monitoring.enabled) {
-    console.log("Monitoring checker disabled (MONITORING_ENABLED=false).");
-    return;
+    console.log(`${what} disabled (MONITORING_ENABLED=false).`);
+    return false;
   }
-
   const instance = process.env.NODE_APP_INSTANCE;
   if (instance !== undefined && instance !== "0") {
-    console.log(`Monitoring checker skipped on pm2 instance ${instance} (runs on instance 0 only).`);
-    return;
+    console.log(`${what} skipped on pm2 instance ${instance} (runs on instance 0 only).`);
+    return false;
   }
+  return true;
+};
 
+/** Starts the background checker where `monitoringRunsHere()` allows it. */
+export const startMonitoring = () => {
+  if (!monitoringRunsHere("Monitoring checker")) return;
   checker.start();
   console.log(`🩺 Monitoring checker started (every ${CHECK_INTERVAL_MS / 1000}s).`);
 };

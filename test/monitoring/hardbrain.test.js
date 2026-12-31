@@ -2,6 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { mapServer, getServer, clearHardbrainCache } from "../../src/features/monitoring/monitoring.hardbrain.js";
 import { hbBody, jsonResponse, mockFetch, hardbrain } from "./helpers.js";
+import { CHECK_INTERVAL_MS, HARDBRAIN_TIMEOUT_MS } from "../../src/features/monitoring/monitoring.config.js";
 
 beforeEach(() => clearHardbrainCache());
 
@@ -155,7 +156,12 @@ test("missing server id returns not_configured without calling HardBrain", async
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 
-test("both calls share one 25s budget; no time left = timeout without calling metrics", async (t) => {
+test("the budget covers the slowest measured server and ends before the next check", () => {
+  assert.ok(HARDBRAIN_TIMEOUT_MS >= 35_000);
+  assert.ok(HARDBRAIN_TIMEOUT_MS < CHECK_INTERVAL_MS);
+});
+
+test("both calls share one budget; no time left = timeout without calling metrics", async (t) => {
   t.mock.method(console, "error", () => {});
   const realSetTimeout = globalThis.setTimeout;
   const delays = [];
@@ -165,18 +171,18 @@ test("both calls share one 25s budget; no time left = timeout without calling me
   });
   let clock = 0;
   t.mock.method(Date, "now", () => clock);
-  let serverTakes = 20_000;
+  let serverTakes = HARDBRAIN_TIMEOUT_MS - 5_000;
   const fetchMock = mockFetch(t, (url) => {
     if (!url.endsWith("/metrics")) clock += serverTakes;
     return hardbrain()(url);
   });
 
   assert.equal((await getServer("9")).status, "running");
-  assert.deepEqual(delays.slice(0, 2), [25_000, 5_000]);
+  assert.deepEqual(delays.slice(0, 2), [HARDBRAIN_TIMEOUT_MS, 5_000]);
 
   clearHardbrainCache();
   fetchMock.mock.resetCalls();
-  serverTakes = 26_000;
+  serverTakes = HARDBRAIN_TIMEOUT_MS + 1_000;
   assert.deepEqual(await getServer("9"), { error: "timeout" });
   assert.equal(fetchMock.mock.callCount(), 1);
 });

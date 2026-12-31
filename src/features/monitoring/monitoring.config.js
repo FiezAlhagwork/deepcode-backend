@@ -126,10 +126,11 @@ export const FETCH_TIMEOUT_MS = 8_000;
 // ("no answer within 10 seconds = down").
 export const HEALTH_TIMEOUT_MS = 10_000;
 // HardBrain gets one budget per server for both of its calls (state, then
-// metrics). Measured 2026-12-31: some servers take ~10s per call even alone,
-// and ~13s when all are asked at once; well under the check interval, so a
-// check always ends before the next one starts.
-export const HARDBRAIN_TIMEOUT_MS = 25_000;
+// metrics). Measured 2026-12-31: some servers take ~10s per call even alone;
+// with all 9 asked at once the slowest needed ~31s for both calls (~17s + ~13s),
+// so 25s gave constant timeouts. Still under the check interval, so a check
+// always ends before the next one starts.
+export const HARDBRAIN_TIMEOUT_MS = 40_000;
 // HardBrain results are cached this long (shared by the checker and the overview).
 export const SOURCE_TTL_MS = 30_000;
 // A part is only "down" (red, alert sent) after this many failed checks in a

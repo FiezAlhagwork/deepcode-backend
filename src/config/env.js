@@ -52,6 +52,7 @@ export const env = {
       durjewels: process.env.HB_SVC_DURJEWELS,
       jeeda: process.env.HB_SVC_JEEDA,
       deepcode: process.env.HB_SVC_DEEPCODE,
+      deepcodemail: process.env.HB_SVC_DEEPCODE_MAIL,
     },
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
     telegramChatId: process.env.TELEGRAM_CHAT_ID,

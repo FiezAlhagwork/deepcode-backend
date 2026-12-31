@@ -37,8 +37,8 @@ test("returns all projects in order; website-only projects have api/worker/disk 
 
   const overview = await getOverview();
 
-  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda", "deepcode"]);
-  const [ego, aldek, karim, wafacard, durjewels, jeeda, deepcode] = overview;
+  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda", "deepcode", "deepcodemail"]);
+  const [ego, aldek, karim, wafacard, durjewels, jeeda, deepcode, deepcodemail] = overview;
   assert.equal(wafacard.api.up, true);
   assert.equal(wafacard.worker.up, true);
   assert.deepEqual(wafacard.disk, { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false });
@@ -54,7 +54,7 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal("checkedAt" in ego.web, false);
   assert.ok(!Number.isNaN(Date.parse(ego.updatedAt)));
 
-  for (const project of [aldek, karim, jeeda]) {
+  for (const project of [aldek, karim, jeeda, deepcodemail]) {
     assert.equal(project.api, null);
     assert.equal(project.worker, null);
     assert.equal(project.disk, null);

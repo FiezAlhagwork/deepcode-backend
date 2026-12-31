@@ -13,13 +13,18 @@ const MAX_MESSAGE_LENGTH = 200;
 
 const isObject = (value) => typeof value === "object" && value !== null;
 
+// A service's result as a string: "ok" (Wafa) or { status: "ok", ... } (Smart Life).
+const checkStatus = (result) => (isObject(result) ? result.status : result);
+
 /**
  * Reads a health-endpoint body. Accepts every shape in use:
  *   Wafa:             { status, checks: { queue: "ok", disk: {...}, ... } }
  *   Ego, DeepCode:    { data: { status, checks } }
  *   Ego (failing):    { message, code, context: { checks } }
  *   DeepCode (failing): { success: false, error: { message } }
- * `queue` / `disk` are `undefined` when the endpoint doesn't report them.
+ *   Smart Life:       { data: { status, checks: { queue: { status: "ok", ... }, ... } } }
+ * A service's result is either a string ("ok") or an object with `status`;
+ * `queue` is that string either way. `queue` / `disk` are `undefined` when the endpoint doesn't report them.
  * `message` is the endpoint's own failure text, `failedChecks` the services
  * it reports as anything but "ok" (e.g. ["queue fail"]).
  */
@@ -30,12 +35,13 @@ export const parseHealthBody = (body) => {
 
   return {
     status: root?.status ?? body?.status,
-    queue: checks.queue,
+    queue: checkStatus(checks.queue),
     disk: checks.disk,
     message: typeof message === "string" && message.trim() ? message.trim() : null,
     failedChecks: Object.entries(checks)
-      .filter(([, result]) => typeof result === "string" && result !== "ok")
-      .map(([name, result]) => `${name} ${result}`),
+      .map(([name, result]) => [name, checkStatus(result)])
+      .filter(([, status]) => typeof status === "string" && status !== "ok")
+      .map(([name, status]) => `${name} ${status}`),
   };
 };
 
@@ -74,7 +80,7 @@ export const probeWebsite = async (url) => {
 /**
  * Health-endpoint check → `{ api, worker, disk }`.
  * api: up = HTTP 200 + `status: "ok"`; `msg` says what failed.
- * worker: from the same body's `checks.queue` ("ok" = up).
+ * worker: from the same body's `checks.queue` ("ok" or { status: "ok" } = up).
  * disk: from the same body's `checks.disk` (a reading, not up/down).
  * A failing endpoint (503) still names its services, so worker/disk are read
  * from it too. They are `{ error }` when they can't be known: `not_reported`

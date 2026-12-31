@@ -37,8 +37,8 @@ test("returns all projects in order; website-only projects have api/worker/disk 
 
   const overview = await getOverview();
 
-  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda", "deepcode", "deepcodemail"]);
-  const [ego, aldek, karim, wafacard, durjewels, jeeda, deepcode, deepcodemail] = overview;
+  assert.deepEqual(overview.map((p) => p.key), ["ego", "aldek", "karim", "wafacard", "durjewels", "jeeda", "deepcode", "deepcodemail", "smartlife"]);
+  const [ego, aldek, karim, wafacard, durjewels, jeeda, deepcode, deepcodemail, smartlife] = overview;
   assert.equal(wafacard.api.up, true);
   assert.equal(wafacard.worker.up, true);
   assert.deepEqual(wafacard.disk, { usedPercent: 40, freeGb: 60, totalGb: 100, stale: false });
@@ -72,6 +72,11 @@ test("returns all projects in order; website-only projects have api/worker/disk 
   assert.equal(durjewels.api.up, true);
   assert.equal(durjewels.worker, null);
   assert.equal(durjewels.disk.usedPercent, 40);
+  // API + worker + disk, pinged by its domain.
+  assert.equal(smartlife.serverPing.up, true);
+  assert.equal(smartlife.api.up, true);
+  assert.equal(smartlife.worker.up, true);
+  assert.equal(smartlife.disk.usedPercent, 40);
 });
 
 test("a disk reading above 90% turns the card red", async (t) => {

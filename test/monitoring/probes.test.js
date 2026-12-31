@@ -35,6 +35,28 @@ test("parseHealthBody reads the Ego (data-wrapped) shape, with and without queue
   });
 });
 
+test("parseHealthBody reads services given as objects (Smart Life)", () => {
+  const disk = { used_percent: 10.1, free_gb: 87, total_gb: 96.7 };
+  assert.deepEqual(
+    parseHealthBody({
+      data: {
+        status: "ok",
+        checks: {
+          database: { status: "ok", latency_ms: 4.8 },
+          queue: { status: "ok", age_seconds: 8 },
+          scheduler: { status: "ok" },
+          disk,
+        },
+      },
+    }),
+    { status: "ok", queue: "ok", disk, ...noFailure },
+  );
+  assert.deepEqual(
+    parseHealthBody({ data: { status: "fail", checks: { database: { status: "fail" }, queue: { status: "ok" }, disk } } }),
+    { status: "fail", queue: "ok", disk, message: null, failedChecks: ["database fail"] },
+  );
+});
+
 test("readDisk maps checks.disk and rejects missing or invalid values", () => {
   assert.deepEqual(readDisk({ used_percent: 72.4, free_gb: 27.6, total_gb: 100 }), {
     usedPercent: 72.4,
@@ -101,6 +123,17 @@ test("health: queue ok → worker up; queue down → worker down", async (t) => 
   assert.equal(api.up, true);
   assert.equal(worker.up, false);
   assert.equal(worker.msg, "queue: down");
+});
+
+test("health: a queue object → worker up when its status is ok, down otherwise", async (t) => {
+  let queue = { status: "ok", age_seconds: 8 };
+  mockFetch(t, () => jsonResponse({ data: { status: "ok", checks: { queue } } }));
+
+  assert.equal((await probeHealth("https://api.test/health")).worker.up, true);
+  queue = { status: "fail", age_seconds: 900 };
+  const { worker } = await probeHealth("https://api.test/health");
+  assert.equal(worker.up, false);
+  assert.equal(worker.msg, "queue: fail");
 });
 
 test("health: HTTP 503 with nothing useful in the body → api down, worker unknown", async (t) => {

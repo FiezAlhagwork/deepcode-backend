@@ -103,6 +103,19 @@ export const PROJECTS = [
     svcId: env.monitoring.svc.deepcodemail,
     checks: { web: "https://mail.deepcodesolution.com/webmail/", api: null, worker: false },
   },
+  {
+    // Its health endpoint is Ego-style (status under `data`), with each
+    // service as an object: `checks.queue` is { status: "ok", ... }.
+    key: "smartlife",
+    name: "Smart Life",
+    svcId: env.monitoring.svc.smartlife,
+    checks: {
+      web: "https://smartlife.sy",
+      api: "https://api.smartlife.sy/api/v1/health",
+      worker: true,
+      disk: true,
+    },
+  },
 ];
 
 // How often the background checker runs every check.

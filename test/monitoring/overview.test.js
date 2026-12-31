@@ -32,7 +32,7 @@ test("toUptimeMap turns up/total counts into percentages", () => {
 });
 
 test("returns all projects in order; website-only projects have api/worker/disk null", async (t) => {
-  mockFetch(t, hardbrain({ hbDefault: hbBody({ cpu: 0.124, usedGb: 4.94, totalGb: 12 }) }));
+  mockFetch(t, hardbrain({ hbDefault: hbBody({ cpu: 12.4, usedGb: 4.94, totalGb: 12 }) }));
   fakeSources(t, { uptimeGroups: [{ _id: { project: "ego", part: "api" }, total: 1440, up: 1439 }] });
 
   const overview = await getOverview();
@@ -88,7 +88,7 @@ test("never returns HardBrain uptime or any credential", async (t) => {
   const json = JSON.stringify(await getOverview());
 
   assert.ok(!json.includes("5208"));
-  assert.ok(!json.includes("test-hb-key") && !json.includes("test-hb-secret"));
+  assert.ok(!json.includes("test-hb-key"));
 });
 
 test("a wrong HB key only breaks the server part; the checks still show", async (t) => {

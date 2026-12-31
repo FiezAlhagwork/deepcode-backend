@@ -33,18 +33,17 @@ export const env = {
     apiSecret: process.env.CLOUDINARY_API_SECRET,
   },
 
-  // Server & uptime monitoring (features/monitoring/). HB_KEY/HB_SECRET is a
-  // SEPARATE, read-only HardBrain key (scope `services:read`) — deliberately
-  // not the reseller key above (HARDBRAIN_*), and never the ops key
-  // (`services:write`). Site/API URLs to check are not secrets and live in
+  // Server & uptime monitoring (features/monitoring/). HB_KEY is a SEPARATE,
+  // read-only HardBrain key (scope `servers:read` only) — deliberately not the
+  // reseller key above (HARDBRAIN_*), and never a key that can change servers
+  // (`servers:power` / `servers:manage`). Site/API URLs to check are not secrets and live in
   // monitoring.config.js instead.
   monitoring: {
     // The background checker runs unless explicitly disabled (e.g. on a
     // local dev machine that shouldn't send real Telegram alerts).
     enabled: process.env.MONITORING_ENABLED !== "false",
-    hbApi: process.env.HB_API || "https://api.hardbrain.host/reseller/v1",
+    hbApi: process.env.HB_API || "https://hardbrain.host/api/v1",
     hbKey: process.env.HB_KEY,
-    hbSecret: process.env.HB_SECRET,
     svc: {
       ego: process.env.HB_SVC_EGO,
       aldek: process.env.HB_SVC_ALDEK,
@@ -104,7 +103,6 @@ if (!KNOWN_NODE_ENVS.has(env.nodeEnv)) {
 // the HardBrain key, and alerts are skipped without the Telegram vars.
 const missingMonitoringVars = [
   ["HB_KEY", env.monitoring.hbKey],
-  ["HB_SECRET", env.monitoring.hbSecret],
   ["TELEGRAM_BOT_TOKEN", env.monitoring.telegramBotToken],
   ["TELEGRAM_CHAT_ID", env.monitoring.telegramChatId],
 ]

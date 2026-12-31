@@ -1,5 +1,5 @@
 import { DISK_CRITICAL_PERCENT, DISK_WARN_PERCENT, HEALTH_WARN_PERCENT, PROJECTS } from "./monitoring.config.js";
-import { getServer } from "./monitoring.hardbrain.js";
+import { getLatestServer } from "./monitoring.hardbrain.js";
 import { getUptime24h } from "./monitoring.history.js";
 import { checker } from "./monitoring.checker.js";
 
@@ -58,14 +58,14 @@ const oldestIso = (...timestamps) => {
 /**
  * One entry per configured project, in config order. Probe parts come from
  * the background checker's in-memory state (+ 24h uptime from MongoDB);
- * server CPU/RAM/state from HardBrain (cached 30s). Each part independently
+ * server CPU/RAM/state from the checker's latest HardBrain result. Each part independently
  * resolves to data or `{ error }`, so one failing source never breaks the
  * response.
  */
 export const getOverview = async () => {
   const [uptime, ...servers] = await Promise.all([
     getUptime24h(),
-    ...PROJECTS.map((project) => getServer(project.svcId)),
+    ...PROJECTS.map((project) => getLatestServer(project.svcId)),
   ]);
 
   return PROJECTS.map((project, index) => {

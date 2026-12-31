@@ -2,7 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { getOverview } from "../../src/features/monitoring/monitoring.service.js";
 import { checker } from "../../src/features/monitoring/monitoring.checker.js";
-import { clearHardbrainCache } from "../../src/features/monitoring/monitoring.hardbrain.js";
+import { clearHardbrainCache, getServer } from "../../src/features/monitoring/monitoring.hardbrain.js";
 import { clearUptimeCache, toUptimeMap } from "../../src/features/monitoring/monitoring.history.js";
 import { MonitorCheck } from "../../src/features/monitoring/monitoring.model.js";
 import { hbBody, mockFetch, hardbrain } from "./helpers.js";
@@ -115,6 +115,7 @@ test("stale server data is shown as stale, without the internal lastError", asyn
   await getOverview();
   failing = true;
   clock += 60_000; // past the 30s HardBrain cache TTL
+  await getServer("9"); // the checker's next HardBrain call fails
   const [ego] = await getOverview();
 
   assert.equal(ego.server.stale, true);
@@ -169,4 +170,19 @@ test("a down API turns the card red; worker not reported turns it yellow", async
   [ego] = await getOverview();
   assert.deepEqual(ego.worker, { error: "not_reported" });
   assert.equal(ego.health, "yellow");
+});
+
+test("the dashboard reuses the checker's latest HardBrain result instead of asking again", async (t) => {
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  const fetchMock = mockFetch(t, hardbrain());
+  fakeSources(t);
+
+  await getServer("9"); // the checker
+  const calls = fetchMock.mock.callCount();
+  clock += 45_000; // past the 30s cache TTL, but recent
+  const [ego] = await getOverview();
+
+  assert.equal(ego.server.status, "running");
+  assert.ok(!fetchMock.mock.calls.slice(calls).some((call) => call.arguments[0].includes("/servers/9")));
 });

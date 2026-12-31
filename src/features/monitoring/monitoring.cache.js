@@ -60,7 +60,13 @@ export const createTtlCache = ({ ttlMs, now = () => Date.now() }) => {
     return pending;
   };
 
+  /** The latest result if it's younger than `maxAgeMs` — never fetches. */
+  const peek = (key, maxAgeMs) => {
+    const entry = entries.get(key);
+    return entry?.result && now() - entry.checkedAt < maxAgeMs ? entry.result : null;
+  };
+
   const clear = () => entries.clear();
 
-  return { get, clear };
+  return { get, peek, clear };
 };

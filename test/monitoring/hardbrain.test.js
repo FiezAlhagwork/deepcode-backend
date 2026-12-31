@@ -154,3 +154,29 @@ test("missing server id returns not_configured without calling HardBrain", async
   assert.deepEqual(await getServer(undefined), { error: "not_configured" });
   assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test("both calls share one 25s budget; no time left = timeout without calling metrics", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const realSetTimeout = globalThis.setTimeout;
+  const delays = [];
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => {
+    delays.push(ms);
+    return realSetTimeout(fn, ms);
+  });
+  let clock = 0;
+  t.mock.method(Date, "now", () => clock);
+  let serverTakes = 20_000;
+  const fetchMock = mockFetch(t, (url) => {
+    if (!url.endsWith("/metrics")) clock += serverTakes;
+    return hardbrain()(url);
+  });
+
+  assert.equal((await getServer("9")).status, "running");
+  assert.deepEqual(delays.slice(0, 2), [25_000, 5_000]);
+
+  clearHardbrainCache();
+  fetchMock.mock.resetCalls();
+  serverTakes = 26_000;
+  assert.deepEqual(await getServer("9"), { error: "timeout" });
+  assert.equal(fetchMock.mock.callCount(), 1);
+});

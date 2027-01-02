@@ -31,6 +31,28 @@ const linkSchema = new Schema(
   { _id: false },
 );
 
+// How the project's card looks on the website's home page. Optional: until it
+// is saved from the admin panel, the frontend picks a look by itself.
+const cardSchema = new Schema(
+  {
+    from: { type: String, required: true }, // background gradient, #rrggbb
+    to: { type: String, required: true },
+    text: { type: String, enum: ["light", "dark"], required: true },
+    size: { type: String, enum: ["wide", "wideReverse", "half", "third"], required: true },
+    // The `order` of the gallery image on the card. Not checked against the
+    // gallery: the frontend shows the first image when it isn't there.
+    picture: { type: Number, default: 1 },
+    // Which part of that image shows.
+    focus: { type: String, enum: ["top", "center"], default: "top" },
+    // Short line under the name; empty means "use the description".
+    tagline: {
+      ar: { type: String, default: "", trim: true },
+      en: { type: String, default: "", trim: true },
+    },
+  },
+  { _id: false },
+);
+
 const projectSchema = new Schema(
   {
     name: {
@@ -51,6 +73,7 @@ const projectSchema = new Schema(
     category: { type: Schema.Types.ObjectId, ref: "Category", required: true },
     status: { type: String, enum: ["draft", "published"], default: "draft" },
     order: { type: Number, default: 0 },
+    card: { type: cardSchema },
   },
   { timestamps: true },
 );

@@ -37,6 +37,22 @@ const linkSchema = z.object({
   url: urlSchema,
 });
 
+// The frontend writes the colors into a style attribute, so only plain
+// six-digit hex passes.
+const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a color like #1a2b3c.");
+const taglineSchema = z.string().trim().max(90, "Must be 90 characters or fewer.").default("");
+
+// Always sent whole: a PATCH replaces the saved card, it never merges into it.
+const cardSchema = z.object({
+  from: hexColorSchema,
+  to: hexColorSchema,
+  text: z.enum(["light", "dark"]),
+  size: z.enum(["wide", "wideReverse", "half", "third"]),
+  picture: z.number().int().min(0).default(1),
+  focus: z.enum(["top", "center"]).default("top"),
+  tagline: z.object({ ar: taglineSchema, en: taglineSchema }).default({ ar: "", en: "" }),
+});
+
 export const createProjectSchema = z.object({
   name: bilingual,
   slug: slugSchema,
@@ -50,6 +66,7 @@ export const createProjectSchema = z.object({
   status: z.enum(["draft", "published"]).optional().default("draft"),
   // coerce: multipart/form-data always delivers this as a string.
   order: z.coerce.number().optional().default(0),
+  card: cardSchema.optional(),
 });
 
 // PATCH semantics: every field optional. No `gallery` here — new gallery
@@ -67,6 +84,7 @@ export const updateProjectSchema = z.object({
   category: objectIdSchema.optional(),
   status: z.enum(["draft", "published"]).optional(),
   order: z.coerce.number().optional(),
+  card: cardSchema.optional(),
 });
 
 export const projectIdParamSchema = z.object({ id: objectIdSchema });

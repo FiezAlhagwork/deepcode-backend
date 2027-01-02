@@ -40,7 +40,7 @@ const parseJsonField = (value, fieldName) => {
 /**
  * Runs after `uploadProjectImages` (multer) and before Zod `validate(...)`.
  * multipart/form-data can't carry nested objects/arrays or real numbers, so:
- * - `name`, `description`, `links` arrive as JSON strings and get parsed here.
+ * - `name`, `description`, `links`, `card` arrive as JSON strings and get parsed here.
  * - `coverImage`/`gallery` arrive as actual files (req.files) and get
  *   uploaded to Cloudinary here, replacing req.body.coverImage (+
  *   coverImagePublicId) / gallery with plain URL strings/objects — exactly
@@ -133,6 +133,7 @@ export const normalizeProjectMultipart = async (req, res, next) => {
       req.body.description = parseJsonField(req.body.description, "description");
     }
     if (req.body.links !== undefined) req.body.links = parseJsonField(req.body.links, "links");
+    if (req.body.card !== undefined) req.body.card = parseJsonField(req.body.card, "card");
 
     next();
   } catch (error) {

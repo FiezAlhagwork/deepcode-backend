@@ -342,12 +342,15 @@ Returns the Clerk `userId` merged with the local profile (`user.service.js#getMy
       "gallery": [{ "_id": "...", "image": "https://res.cloudinary.com/.../1.jpg", "publicId": "projects/abc123", "order": 1 }],
       "links": [{ "type": "github", "url": "https://github.com/example" }],
       "category": { "_id": "...", "name": { "ar": "ويب", "en": "Web" }, "slug": "web-apps" },
-      "status": "published", "order": 0
+      "status": "published", "order": 0,
+      "card": { "from": "#f9c44a", "to": "#ee9f1c", "text": "dark", "size": "wide", "picture": 1, "focus": "top", "tagline": { "ar": "...", "en": "..." } }
     }
   ],
   "pagination": { "page": 1, "limit": 10, "total": 1, "totalPages": 1 }
 }
 ```
+
+`card` is how the project's card looks on the website's home page. It is **missing** on a project that was never saved with one.
 
 **Errors**:
 - `400` — `VALIDATION_ERROR`, invalid `page`/`limit`/`status`/`category`
@@ -377,6 +380,7 @@ Returns the Clerk `userId` merged with the local profile (`user.service.js#getMy
 | `category` | Text | Category `_id` |
 | `status` | Text | `draft` \| `published` (optional, defaults `draft`) |
 | `order` | Text | number (optional, defaults `0`) |
+| `card` | Text | JSON string (optional): `{"from","to","text","size","picture","focus","tagline"}` — `from`/`to` are `#rrggbb`, `text` is `light`\|`dark`, `size` is `wide`\|`wideReverse`\|`half`\|`third`, `picture` is the `order` of the gallery image to show (defaults `1`), `focus` is `top`\|`center` (defaults `top`), `tagline` is `{ar, en}`, each ≤90 characters and may be empty. On `PATCH` it replaces the saved card as a whole |
 | `coverImage` | **File** | single image (jpeg/png/webp/gif, ≤5MB) — required |
 | `gallery` | **File** | repeat this key for multiple images (optional) — uploaded in order, `order` = attachment order |
 
